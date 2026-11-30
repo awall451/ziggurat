@@ -86,7 +86,7 @@
       const res = await fetch('/api/focus', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'start', project: id, mode, until: mode === 'until' ? untilEpoch : null, cycles: mode === 'cycles' ? Number(cycles) : null, perDay: Number(perDay), pauseOthers: others === 'pause', endPause: !!pausedFor && endPause })
+        body: JSON.stringify({ action: 'start', project: id, resume: !!me?.halted, mode, until: mode === 'until' ? untilEpoch : null, cycles: mode === 'cycles' ? Number(cycles) : null, perDay: Number(perDay), pauseOthers: others === 'pause', endPause: !!pausedFor && endPause })
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.message || 'That did not work');
@@ -102,6 +102,9 @@
 
 <Modal title="Focus on {name}" {onclose}>
   <div class="grid">
+    {#if me?.halted}
+      <p class="well small s-interrupted">{name} is halted; a job that is running would halt it again at its end. Starting the focus resumes it: cycles run until you stop the focus or halt the team.</p>
+    {/if}
     <p class="small">
       {name} runs normal cycles back to back: each ends, merges and reports as usual, then the next starts. Its start times are set aside meanwhile. The order of work:
       first its planned jobs set for a time before the focus ends, right away and in order; then its open issues, in progress before new (approved proposals included);
@@ -191,7 +194,7 @@
   <div class="actions">
     <span class="spacer"></span>
     <button class="btn quiet" onclick={onclose} disabled={busy}>Cancel</button>
-    <button class="btn primary" onclick={start} disabled={busy || !!why}>{busy ? 'Starting…' : inFocus.length ? `Start, shared with ${inFocus.length}` : 'Start focus'}</button>
+    <button class="btn primary" onclick={start} disabled={busy || !!why}>{busy ? 'Starting…' : me?.halted ? 'Resume and start focus' : inFocus.length ? `Start, shared with ${inFocus.length}` : 'Start focus'}</button>
   </div>
 </Modal>
 

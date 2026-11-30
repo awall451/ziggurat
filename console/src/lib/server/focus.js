@@ -107,6 +107,17 @@ export async function startFocus(user, project, input) {
   const st = statuses.get(project.id);
   if (!kitAtLeast(st?.kitVersion, FOCUS_KIT)) throw fail(400, `Focus needs kit ${FOCUS_KIT} on ${project.name}'s VM (it has ${st?.kitVersion || 'an older one'}).`);
   if (st?.focus?.on) throw fail(409, `${project.name} is in focus already.`);
+  // A halted team (#113): starting a focus is the owner saying "run", so it is resumed first.
+  // During a one-shot job this makes the job a normal run: nothing halts at its end.
+  let resumed = false;
+  if (isHalted(st)) {
+    if (!input.resume) throw fail(409, `${project.name} is halted: resume it to start a focus.`);
+    const r = await kit(project, 'agent-kit-resume', [], { timeout: 60000 });
+    audit(user, project.id, 'resume', { why: 'focus' }, { ok: r.code === 0, detail: r.code === 0 ? null : words(r) });
+    invalidateStatus(project.id);
+    if (r.code !== 0) throw fail(502, `Could not resume ${project.name}: ${words(r)}`);
+    resumed = true;
+  }
   const pausedFor = st?.focus?.paused?.for;
   if (pausedFor) {
     const other = getProject(pausedFor)?.name || pausedFor;
@@ -119,7 +130,7 @@ export async function startFocus(user, project, input) {
   const ok = res.code === 0;
   audit(user, project.id, 'focus-start', { mode: input.mode, until: input.until ?? null, cycles: input.cycles ?? null, perDay: input.perDay, pauseOthers: input.pauseOthers ? 'yes' : null }, { ok, detail: ok ? null : words(res) });
   invalidateStatus(project.id);
-  if (!ok) throw fail(502, words(res));
+  if (!ok) throw fail(502, resumed ? `${project.name} was resumed, but the focus did not start: ${words(res)}` : words(res));
   const until = input.mode === 'until' ? input.until : null;
   setPauses(project.id, input.pauseOthers ? { until } : null);
   const paused = [];
@@ -154,7 +165,7 @@ export async function startFocus(user, project, input) {
   const miss = notPaused.length ? ` Not paused: ${notPaused.map((n) => `${n.name} (${n.why})`).join(', ')}.` : '';
   const also = focusAll((id) => statuses.get(id)).filter((f) => f.id !== project.id);
   const shared = also.length ? ` In focus with ${also.map((f) => f.name).join(', ')}: they share the usage window.` : '';
-  return { ok: true, detail: `${project.name} is in focus: cycles back to back, at most ${input.perDay} a day.${shared}${tail}${miss}`, paused, notPaused };
+  return { ok: true, detail: `${resumed ? `${project.name} is resumed and` : project.name} is in focus: cycles back to back, at most ${input.perDay} a day.${shared}${tail}${miss}`, paused, notPaused };
 }
 
 /** Resume a focus paused while the team was blocked on the owner (kit 0.37): the next cycle starts now. */
@@ -251,6 +262,9 @@ export const _resetReconcile = () => (lastReconcile = 0);
  * What the focus dialog shows: every visible team with what it would do in
  * focus (typical cycle, cap), and its jobs and one-time cycles set for a time.
  */
+/** The team is halted: its control says stop, or its lead timer is off (a one-shot job on a halted team). */
+export const isHalted = (st) => !!st?.reachable && (/^stop/.test(st.control || '') || st.timerEnabled === false);
+
 export function focusView() {
   return visible().map((p) => {
     const st = peekStatus(p.id) || {};
@@ -259,6 +273,8 @@ export function focusView() {
       name: p.name,
       canFocus: kitAtLeast(st.kitVersion, FOCUS_KIT),
       reachable: !!st.reachable,
+      // Halted (also while a one-shot job runs on a halted team): starting a focus resumes it (#113).
+      halted: isHalted(st),
       cap: Number.isInteger(st.cap) ? st.cap : null,
       focus: st.focus || null,
       typical: typicalCycle(readCycles(p.paths.fleet)),

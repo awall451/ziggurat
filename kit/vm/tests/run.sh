@@ -1663,6 +1663,16 @@ refuse "focus takes one end only" foc set --open --cycles 3 --per-day 10
 refuse "focus needs its cycles a day" foc set --open
 refuse "an end in the past" foc set --until $(($(date +%s) - 60)) --per-day 10
 FAKE_TIMER=disabled refuse "no focus with the lead timer off" foc set --open --per-day 10
+: > "$FAKE_LOG"
+out=$(foc set --cycles 2 --per-day 50)
+check "focus on an idle team starts its first cycle at once (kit 0.38)" '[ "$(starts)" = 1 ]'
+foc clear > /dev/null; : > "$FAKE_LOG"
+FAKE_ACTIVE=active foc set --open --per-day 50 > /dev/null
+check "with a cycle running it starts none: the next follows that one" '[ "$(starts)" = 0 ]'
+foc clear > /dev/null; : > "$FAKE_LOG"
+echo "x" > "$S/oneshot"; foc set --open --per-day 50 > /dev/null; rm -f "$S/oneshot"
+check "nor during a one-shot job" '[ "$(starts)" = 0 ]'
+foc clear > /dev/null; rm -f "$S/focus.ended"
 out=$(foc set --cycles 2 --per-day 50)
 check "focus is set, with what it is" 'grep -q "focus on" <<< "$out" && [ "$(foc show | jq -c "[.focus.cycles, .focus.perDay, .focus.done, .focus.until]")" = "[2,50,0,null]" ]'
 # A schedule is set aside, and the focus's own cycles a day replace the cap.

@@ -157,8 +157,12 @@ case "${1:-show}" in
     write "$FOCUS" "since=$since until=$until cycles=$cycles perday=$perday"
     rm -f "$ENDED"
     log "started: $([ "$until" != - ] && echo "until $(date -d "@$until" -Is)" || { [ "$cycles" != - ] && echo "$cycles cycles" || echo "until switched off"; }), $perday a day"
-    # The next cycle comes when the lead timer fires (within minutes).
     systemctl start --no-block "$LEAD.timer" > /dev/null 2>&1
+    # The first focus cycle now (kit 0.38), not at the timer's next tick. A cycle or
+    # a one-shot job that is running is left alone: the next one follows it.
+    if [ "$(systemctl is-active "$LEAD.service" 2> /dev/null)" != active ] && [ "$(systemctl is-active "$LEAD.service" 2> /dev/null)" != activating ] && [ ! -e "$STATE/oneshot" ]; then
+      systemctl start --no-block "$LEAD.service" > /dev/null 2>&1
+    fi
     echo "focus on: cycles back to back, at most $perday a day"
     ;;
 
