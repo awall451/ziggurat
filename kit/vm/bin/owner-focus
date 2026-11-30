@@ -2,7 +2,7 @@
 # owner-focus: for the lead, while the owner has put the team in focus (kit 0.27).
 #
 #   owner-focus blocked "<why>"   the team can do nothing more without the owner:
-#                                 the focus ends after this cycle
+#                                 the focus pauses after this cycle until the owner acts (kit 0.37)
 #   owner-focus prompt            the focus rule for the lead's prompt (nothing when no focus is on)
 #
 # Neutral wording: it must fit every team and theme.
@@ -17,12 +17,12 @@ die() { echo "owner-focus: $*" >&2; exit 2; }
 
 case "${1:-}" in
   blocked)
-    [ -f "$FOCUS" ] || die "no focus is on: nothing to end"
+    [ -f "$FOCUS" ] || die "no focus is on: nothing to pause"
     why=$(printf '%s' "${*:2}" | tr -d '\000-\037' | head -c 300)
     [ -n "$why" ] || die "say why, in one line: owner-focus blocked \"waiting for the owner to test the build on the device\""
     [ -d "$OUT" ] || die "no place for the request ($OUT)"
     printf '%s\n' "$why" > "$OUT/.blocked.tmp" && mv "$OUT/.blocked.tmp" "$OUT/blocked" || die "could not write the request"
-    echo "noted: the focus ends after this cycle. Finish and report as usual."
+    echo "noted: the focus pauses after this cycle until the owner answers or approves. Finish and report as usual."
     ;;
 
   prompt)
@@ -42,9 +42,10 @@ team gets far. The order of work while in focus:
 Planned jobs the owner set for a time run first, as their own one-shot cycles; the kit starts them.
 One rule more: if the team can do nothing more that is worth a
 cycle without the owner (everything left waits for the owner's answer, approval, test or decision),
-run `owner-focus blocked "<one line: what you wait for>"` and end the cycle. The focus then ends
-instead of spending the owner's usage on cycles that can only write notes. Do not say so while
-there is still real work you can do.
+run `owner-focus blocked "<one line: what you wait for>"` and end the cycle. The focus then pauses
+instead of spending the owner's usage on cycles that can only write notes; it stays on, and the next
+cycle starts by itself once the owner answers, approves or decides something. Read what the owner
+sent at the start of that cycle. Do not say so while there is still real work you can do.
 EOF
     ;;
 

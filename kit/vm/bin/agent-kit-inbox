@@ -14,6 +14,9 @@ set -uo pipefail
 ETC=${AGENT_KIT_ETC:-/etc/agent-kit}
 # shellcheck source=/dev/null
 source "$ETC/project.env"
+
+# The owner did something the team can see: a focus paused while blocked on them resumes (kit 0.37).
+owner_acted() { touch "$STATE/owner-acted" 2> /dev/null && chmod 644 "$STATE/owner-acted" 2> /dev/null; }
 IN=$STATE/inbox
 ID_RE='^[0-9]{8}T[0-9]{6}Z-o-[a-z0-9-]{1,40}$'
 ASK_RE='^[0-9]{8}T[0-9]{6}Z-a-[a-z0-9-]{1,40}$'
@@ -71,6 +74,7 @@ case "${1:-}" in
     find "$tmp" -type f -exec chmod 644 {} +
     mv "$tmp" "$IN/$id" || die "could not publish the message"
     trap - EXIT
+    owner_acted
     # note = read at the next cycle start only; priority and urgent are also
     # delivered mid-cycle. During a one-shot job no cycle follows, so a note
     # (the owner answering a question, say) is delivered mid-cycle as well.

@@ -1080,7 +1080,9 @@ check "agent-kit-gate held lists it" '[ "$(kg held | jq -r .sha)" = "$hsha" ]'
 check "held says it is not approved yet" '[ "$(kg held | jq -r .approvedAt)" = null ]'
 refuse "approve needs a full sha" kg approve "${hsha:0:9}"
 refuse "approve needs a held change" kg approve "$(printf 'a%.0s' {1..40})"
+rm -f "$S/owner-acted"
 kg approve "$hsha" > /dev/null
+check "a gate approval marks that the owner acted (kit 0.37)" '[ -e "$S/owner-acted" ]'
 check "the approval is root-side state" '[ -f "$S/gate/approved/$hsha" ]'
 check "held shows when it was approved" '[ "$(kg held | jq -r .approvedAt)" = "$(cat "$S/gate/approved/$hsha")" ]'
 "$T/opt/gate/bin/gate-run"
@@ -1681,15 +1683,39 @@ check "then the schedule holds again" 'grep -q "waiting for the next slot" <<< "
 foc set --open --per-day 50 > /dev/null
 check "owner-focus blocked needs a reason" '! "$BIN/owner-focus" blocked > /dev/null 2>&1'
 out=$("$BIN/owner-focus" blocked "waiting for the owner to test on the device")
+touch -d '-1 min' "$S/owner-acted"
 foc check
-check "the lead saying it is blocked ends the focus" '[ ! -e "$S/focus" ] && grep -q "blocked on the owner: waiting for the owner to test on the device" <<< "$(foc show | jq -r .ended.reason)" && [ ! -e "$S/focus-out/blocked" ]'
+check "the lead saying it is blocked pauses the focus, it does not end it (kit 0.37)" '[ -e "$S/focus" ] && [ -e "$S/focus.blocked" ] && [ ! -e "$S/focus-out/blocked" ] && grep -q "paused: blocked on the owner: waiting for the owner to test on the device" "$S/schedule.log"'
+check "show says it is paused, and why" 'grep -q "test on the device" <<< "$(foc show | jq -r .focus.blocked.reason)" && [ "$(foc show | jq -r ".focus.blocked.since | type")" = number ]'
+out=$(cycle 2>&1)
+check "no focus cycle while paused" 'grep -q "focus paused: waiting on the owner" <<< "$out" && [ ! -e "$FAKE_PROMPT" ]'
+foc check
+check "an owner action from before the pause does not resume it" '[ -e "$S/focus.blocked" ]'
+: > "$FAKE_LOG"
+tarball n | "$BIN/agent-kit-inbox" put 20260107T070000Z-o-unblock note owner > /dev/null
+check "an owner message marks that the owner acted" '[ -e "$S/owner-acted" ] && [ "$(stat -c %Y "$S/owner-acted")" -ge "$(stat -c %Y "$S/focus.blocked")" ]'
+foc check
+check "the owner acting resumes the focus and starts the next cycle at once" '[ -e "$S/focus" ] && [ ! -e "$S/focus.blocked" ] && [ -e "$S/focus.resumed" ] && [ "$(starts)" -ge 1 ] && grep -q "resumed: the owner acted" "$S/schedule.log"'
+check "an old request to pause does not count after a resume" '"$BIN/owner-focus" blocked "old" > /dev/null; touch -d "-2 min" "$S/focus-out/blocked"; foc check; [ ! -e "$S/focus.blocked" ]'
+rm -f "$S/focus-out/blocked"
+check "the lead is told the focus pauses, not ends" '"$BIN/owner-focus" prompt | grep -q "The focus then pauses"'
+"$BIN/owner-focus" blocked "again" > /dev/null; foc check
+check "resume by hand" '[ -e "$S/focus.blocked" ] && foc resume | grep -q "focus resumed: by the owner" && [ ! -e "$S/focus.blocked" ]'
+check "resume of a focus that is not paused says so" 'foc resume | grep -q "not paused"'
+foc clear > /dev/null
 check "owner-focus says nothing when no focus is on" '[ -z "$("$BIN/owner-focus" prompt)" ] && ! "$BIN/owner-focus" blocked "x" > /dev/null 2>&1'
+check "ending a focus clears its pause" '[ ! -e "$S/focus.blocked" ] && [ ! -e "$S/focus.resumed" ]'
 # Blocked on the owner: two cycles in a row that changed only notes.
 foc set --open --per-day 50 > /dev/null
 out=$(cycle 2>&1); foc check
-check "one cycle with only notes is not enough" '[ -e "$S/focus" ]'
+check "one cycle with only notes is not enough" '[ -e "$S/focus" ] && [ ! -e "$S/focus.blocked" ]'
 out=$(cycle 2>&1); foc check
-check "two in a row end the focus" '[ ! -e "$S/focus" ] && grep -q "two cycles in a row changed only" <<< "$(foc show | jq -r .ended.reason)"'
+check "two in a row pause the focus" '[ -e "$S/focus" ] && grep -q "two cycles in a row changed only" "$S/focus.blocked"'
+foc resume > /dev/null; foc check
+check "after a resume the cycles before it do not pause it again" '[ ! -e "$S/focus.blocked" ]'
+out=$(cycle 2>&1); out=$(cycle 2>&1); foc check
+check "two more such cycles after the resume pause it again" '[ -e "$S/focus.blocked" ]'
+foc clear > /dev/null
 foc set --until $(($(date +%s) + 120)) --per-day 50 > /dev/null
 AGENT_KIT_NOW=$(($(date +%s) + 200)) foc check
 check "a focus ends at its time" '[ ! -e "$S/focus" ] && [ "$(foc show | jq -r .ended.reason)" = "its time has come" ]'
@@ -1872,7 +1898,9 @@ refuse "the same request twice" sh -c "echo again | $BIN/owner-packages request 
 check "the lead sees them waiting" '[ "$(op list | grep -c " waiting ")" = 4 ] && grep -q "^## System packages and domains" <<< "$(op prompt)"'
 check "recipes are listed with their domains" 'grep -q "hello  version: required (any)  domains: example.org" <<< "$(op recipes)" && grep -q "playwright-browsers" <<< "$(op recipes)"'
 check "status: every request, no decision yet" '[ "$(kp status | jq -r "select(.rid == \"$R1\") | .decision")" = null ]'
+rm -f "$S/owner-acted"
 kp approve "$R1" > /dev/null; kp approve "$R2" > /dev/null; kp approve "$R3" > /dev/null; kp deny "$R4" > /dev/null
+check "a package decision marks that the owner acted (kit 0.37)" '[ -e "$S/owner-acted" ]'
 refuse "a second decision" kp approve "$R1"
 refuse "a request that does not exist" kp approve 20260101T000000Z-k-abcdef
 check "the decision keeps the request as approved" 'grep -q "^approved .* apt:libsdl2-dev$" "$S/packages/.owner/$R1" && grep -q "^denied " "$S/packages/.owner/$R4"'

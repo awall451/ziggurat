@@ -70,6 +70,12 @@ if [ -z "$oneshot" ] && [ -n "$focus_since" ] && [ -f "$STATE/focus.hold" ] \
   read -r hid hat _ < "$STATE/focus.hold"
   echo "focus: holding for planned job ${hid:-?} at $(date -d "@${hat:-0}" -Is 2>/dev/null)"; exit 0
 fi
+# Paused while the team is blocked on the owner (kit 0.37): agent-kit-focus check resumes it
+# when the owner acts. Jobs still run.
+if [ -z "$oneshot" ] && [ -n "$focus_since" ] && [ -f "$STATE/focus.blocked" ]; then
+  read -r _ bwhy < "$STATE/focus.blocked"
+  echo "focus paused: waiting on the owner: ${bwhy:-the lead said so}"; exit 0
+fi
 if [ -z "$oneshot" ] && [ -z "$focus_since" ] && [ -f "$STATE/paused" ]; then
   pu=$(fkey "$STATE/paused" until)
   if [[ ${pu:-} =~ ^[0-9]+$ ]] && [ "$(date +%s)" -lt "$pu" ]; then echo "paused for focus on $(fkey "$STATE/paused" for): not running"; exit 0; fi

@@ -13,8 +13,10 @@
 #                       time still run. It ends by itself at --until, and after
 #                       7 days at the most.
 #   agent-kit-focus unpause
-#   agent-kit-focus check     end a focus or pause whose time has come, one that has
-#                             run its cycles, or one whose team is blocked on the owner
+#   agent-kit-focus check     end a focus or pause whose time has come or one that has
+#                             run its cycles; pause a focus whose team is blocked on the
+#                             owner, and resume it when the owner acts (kit 0.37)
+#   agent-kit-focus resume    resume a paused focus now (the owner's button)
 #   agent-kit-focus show      one JSON line
 #
 # $STATE/focus   "since=<unix> until=<unix|-> cycles=<N|-> perday=<N>"
@@ -24,10 +26,15 @@
 # planned jobs run first, pulled forward from their set times; `check` keeps
 # this file and lead-cycle starts no focus cycle while it is fresh. A job blocked
 # on the owner does not hold the focus.
-# A focus ends early when the team is blocked on the owner: the lead says so
-# (owner-focus blocked "<why>", a file in $STATE/focus-out) or two cycles in a
-# row in focus changed nothing but the team's notes (lead-cycle writes
-# notes_only in the ledger).
+# A focus pauses (kit 0.37; before, it ended) when the team is blocked on the
+# owner: the lead says so (owner-focus blocked "<why>", a file in
+# $STATE/focus-out) or two cycles in a row in focus changed nothing but the
+# team's notes (lead-cycle writes notes_only in the ledger). Only the owner, its
+# time or its cycle count end a focus.
+# $STATE/focus.blocked "<unix> <why>": paused; lead-cycle starts no focus cycle.
+# $STATE/focus.resumed "<unix>": the last resume; earlier requests and cycles no longer count.
+# $STATE/owner-acted: touched by every owner action the VM sees (messages, gate
+# and package decisions). Newer than focus.blocked: the focus resumes.
 set -uo pipefail
 PATH=${AGENT_KIT_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 export PATH
@@ -47,6 +54,9 @@ MAX_FOCUS=$((31 * 86400))
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
 AT=$STATE/oneshot-at
 HOLD=$STATE/focus.hold
+BLOCKED=$STATE/focus.blocked
+RESUMED=$STATE/focus.resumed
+ACTED=$STATE/owner-acted
 ANY_RE='^[0-9]{8}T[0-9]{6}Z-[opf]-[a-z0-9-]{1,40}$'
 
 die() { echo "agent-kit-focus: $*" >&2; exit 2; }
@@ -90,10 +100,24 @@ scheduled_items() {
   for f in "$AT"/2*.job; do [ -f "$f" ] && head -c 4096 "$f"; done 2> /dev/null | grep -aoE '[0-9]{8}T[0-9]{6}Z-b-[a-f0-9]{6}' | sort -u
 }
 end_focus() { # reason
-  rm -f "$FOCUS" "$OUT/blocked" "$HOLD" "$SCHEDULED"
+  rm -f "$FOCUS" "$OUT/blocked" "$HOLD" "$SCHEDULED" "$BLOCKED" "$RESUMED"
   write "$ENDED" "$now $1"
   log "ended: $1"
   echo "focus ended: $1"
+}
+pause_focus() { # reason
+  rm -f "$OUT/blocked" "$HOLD"
+  write "$BLOCKED" "$now $1"
+  log "paused: $1"
+}
+resume_focus() { # how
+  rm -f "$BLOCKED"
+  # The resume time, and how many ledger lines there were: older cycles no longer count.
+  write "$RESUMED" "$now $(wc -l < "$LEDGER" 2> /dev/null || echo 0)"
+  log "resumed: $1"
+  # The next cycle now, not at the lead timer: lead-cycle keeps its own checks (caps, halts).
+  systemctl start --no-block "$LEAD.service" > /dev/null 2>&1
+  echo "focus resumed: $1"
 }
 
 case "${1:-show}" in
@@ -125,7 +149,7 @@ case "${1:-show}" in
     [ ! -e "$PAUSED" ] || die "this team is paused for another team's focus"
     [ "$(systemctl is-enabled "$LEAD.timer" 2> /dev/null)" = enabled ] || die "the lead timer is off. Resume the team first"
     install -d -m 755 "$STATE"
-    rm -f "$OUT/blocked"
+    rm -f "$OUT/blocked" "$BLOCKED" "$RESUMED"
     # `since` names this focus in the ledger: it must be later than any earlier one's.
     since=$now
     prev=$(jq -s '[.[] | .focus_since // 0] | max // 0' "$LEDGER" 2> /dev/null)
@@ -189,15 +213,27 @@ case "${1:-show}" in
     if [[ ${until:-} =~ ^[0-9]+$ ]] && [ "$now" -ge "$until" ]; then end_focus "its time has come" > /dev/null; exit 0; fi
     if [[ ${cycles:-} =~ ^[0-9]+$ ]] && [ "$(since_count "$since")" -ge "$cycles" ]; then end_focus "it ran its $cycles cycles" > /dev/null; exit 0; fi
     if [ $((now - since)) -ge "$MAX_FOCUS" ]; then end_focus "31 days, the longest a focus lasts" > /dev/null; exit 0; fi
-    # The lead says the team can do nothing more without the owner.
-    if [ -f "$OUT/blocked" ] && [ ! -L "$OUT/blocked" ] && [ "$(stat -c %Y "$OUT/blocked")" -ge "$(stat -c %Y "$FOCUS")" ]; then
-      why=$(head -c 300 "$OUT/blocked" | tr -cd 'A-Za-z0-9 .,:;()_@/-' | head -c 200)
-      end_focus "blocked on the owner: ${why:-the lead said so}" > /dev/null
+    # Paused while blocked on the owner: resume once the owner has acted since.
+    if [ -f "$BLOCKED" ]; then
+      if [ -f "$ACTED" ] && [ "$(stat -c %Y "$ACTED")" -ge "$(stat -c %Y "$BLOCKED")" ]; then
+        resume_focus "the owner acted" > /dev/null
+      fi
       exit 0
     fi
-    # Two cycles in a row in focus that changed nothing but the team's notes.
-    last=$(jq -s --argjson t "$since" '[.[] | select(.counted != false and (.focus_since // 0) == $t)] | .[-2:] | map(.notes_only == true) | if length == 2 and all then "yes" else "no" end' "$LEDGER" 2> /dev/null)
-    if [ "$last" = '"yes"' ]; then end_focus "blocked on the owner: two cycles in a row changed only the team's notes" > /dev/null; exit 0; fi
+    # Requests and cycles from before the last resume no longer count.
+    after=$(stat -c %Y "$FOCUS")
+    r="" rn=0; read -r r rn _ < "$RESUMED" 2> /dev/null || true
+    [[ ${r:-} =~ ^[0-9]+$ ]] && [ "$r" -gt "$after" ] && after=$r
+    [[ ${rn:-} =~ ^[0-9]+$ ]] || rn=0
+    # The lead says the team can do nothing more without the owner.
+    if [ -f "$OUT/blocked" ] && [ ! -L "$OUT/blocked" ] && [ "$(stat -c %Y "$OUT/blocked")" -ge "$after" ]; then
+      why=$(head -c 300 "$OUT/blocked" | tr -cd 'A-Za-z0-9 .,:;()_@/-' | head -c 200)
+      pause_focus "blocked on the owner: ${why:-the lead said so}"
+      exit 0
+    fi
+    # Two cycles in a row in focus (since the last resume) that changed nothing but the team's notes.
+    last=$(jq -s --argjson t "$since" --argjson n "$rn" '.[$n:] | [.[] | select(.counted != false and (.focus_since // 0) == $t)] | .[-2:] | map(.notes_only == true) | if length == 2 and all then "yes" else "no" end' "$LEDGER" 2> /dev/null)
+    if [ "$last" = '"yes"' ]; then pause_focus "blocked on the owner: two cycles in a row changed only the team's notes"; exit 0; fi
     write "$SCHEDULED" "$(scheduled_items)"
     # Planned jobs go first (kit 0.29): no focus cycle while one is next.
     h=$(hold_for)
@@ -212,12 +248,24 @@ case "${1:-show}" in
     exit 0
     ;;
 
+  resume)
+    exec 8> "$LOCK"
+    flock 8
+    [ -f "$FOCUS" ] || die "no focus is on"
+    [ -f "$BLOCKED" ] || { echo "the focus is not paused"; exit 0; }
+    resume_focus "by the owner"
+    ;;
+
   show)
     f=null p=null e=null
     if [ -f "$FOCUS" ]; then
       since=$(field "$FOCUS" since)
       f=$(jq -nc --arg s "$since" --arg u "$(field "$FOCUS" until)" --arg c "$(field "$FOCUS" cycles)" --arg d "$(field "$FOCUS" perday)" --arg n "$(since_count "${since:-0}")" \
         '{since: ($s | tonumber? // null), until: ($u | tonumber? // null), cycles: ($c | tonumber? // null), perDay: ($d | tonumber? // null), done: ($n | tonumber? // 0)}')
+      if [ -f "$BLOCKED" ]; then
+        read -r bat bwhy < "$BLOCKED"
+        f=$(jq -c --arg a "${bat:-}" --arg w "${bwhy:-}" '. + {blocked: {since: ($a | tonumber? // null), reason: $w}}' <<< "$f")
+      fi
     fi
     [ -f "$PAUSED" ] && p=$(jq -nc --arg s "$(field "$PAUSED" since)" --arg u "$(field "$PAUSED" until)" --arg f "$(field "$PAUSED" for)" \
       '{since: ($s | tonumber? // null), until: ($u | tonumber? // null), for: $f}')
@@ -233,5 +281,5 @@ case "${1:-show}" in
     jq -nc --argjson f "$f" --argjson p "$p" --argjson e "$e" --argjson h "$h" '{focus: $f, paused: $p, ended: $e, hold: $h}'
     ;;
 
-  *) die "usage: agent-kit-focus set | clear | pause | unpause | check | show" ;;
+  *) die "usage: agent-kit-focus set | clear | pause | unpause | check | resume | show" ;;
 esac

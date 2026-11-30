@@ -54,11 +54,11 @@
   let stopping = $state('');
   let focusProblem = $state({ id: '', text: '' });
   const fwhen = (secs) => new Date(secs * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  async function stopFocus(id) {
+  async function stopFocus(id, action = 'stop') {
     stopping = id;
     focusProblem = { id: '', text: '' };
     try {
-      const r = await fetch('/api/focus', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop', project: id }) });
+      const r = await fetch('/api/focus', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, project: id }) });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.message || 'That did not work');
       await invalidateAll();
@@ -110,8 +110,13 @@
   </header>
   {#each focusing as focus (focus.id)}
     <div class="focusbar" role="status">
-      <span><b>Focus:</b> <a href="/p/{focus.id}/topology">{focus.name}</a> runs cycles back to back{focus.until ? ` until ${fwhen(focus.until)}` : focus.cycles ? ` · ${focus.done} of ${focus.cycles} cycles` : ' until you switch it off'} · at most {focus.perDay} a day{focus.hold ? ` · planned jobs first: next the ${focus.hold.kind === 'once' ? 'one-time cycle' : focus.hold.kind === 'plan' ? 'planning cycle' : 'job'} set for ${fwhen(focus.hold.at)}` : ''}</span>
+      {#if focus.blocked}
+        <span><b>Focus:</b> <a href="/p/{focus.id}/inbox">{focus.name}</a> is paused, waiting on you: {focus.blocked.reason}. It carries on by itself when you answer or approve.</span>
+      {:else}
+        <span><b>Focus:</b> <a href="/p/{focus.id}/topology">{focus.name}</a> runs cycles back to back{focus.until ? ` until ${fwhen(focus.until)}` : focus.cycles ? ` · ${focus.done} of ${focus.cycles} cycles` : ' until you switch it off'} · at most {focus.perDay} a day{focus.hold ? ` · planned jobs first: next the ${focus.hold.kind === 'once' ? 'one-time cycle' : focus.hold.kind === 'plan' ? 'planning cycle' : 'job'} set for ${fwhen(focus.hold.at)}` : ''}</span>
+      {/if}
       {#if focusProblem.id === focus.id}<span class="s-failed small">{focusProblem.text}</span>{/if}
+      {#if focus.blocked}<button class="btn quiet sm" onclick={() => stopFocus(focus.id, 'resume')} disabled={!!stopping} title="Carry on now, for something the team cannot see (such as a question you marked read)">Resume</button>{/if}
       <button class="btn quiet sm" onclick={() => stopFocus(focus.id)} disabled={!!stopping} aria-label="Stop the focus on {focus.name}">{stopping === focus.id ? 'Stopping…' : 'Stop'}</button>
     </div>
   {/each}

@@ -15,6 +15,9 @@ set -uo pipefail
 ETC=${AGENT_KIT_ETC:-/etc/agent-kit}
 # shellcheck source=/dev/null
 source "$ETC/project.env"
+
+# The owner did something the team can see: a focus paused while blocked on them resumes (kit 0.37).
+owner_acted() { touch "$STATE/owner-acted" 2> /dev/null && chmod 644 "$STATE/owner-acted" 2> /dev/null; }
 PATH=${AGENT_KIT_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 export PATH
 F=$STATE/gate/paused
@@ -65,6 +68,7 @@ case "${1:-show}" in
       date -Is > "$APPROVED/$sha" && chmod 644 "$APPROVED/$sha"
       # Judge it now rather than at the next timer tick (no effect while the team is halted).
       systemctl start --no-block agent-kit-gate.service 2>/dev/null || true
+      owner_acted
       echo "approved: the gate judges ${sha:0:9} again and merges it if it still passes"
     else
       topic=$(jq -r .topic "$f")
@@ -72,6 +76,7 @@ case "${1:-show}" in
       jq --arg at "$(date -Is)" '.status = "failed" | .detail = "the owner declined this change to what done means" | .at = $at' "$f" > "$tmp" \
         && chmod 644 "$tmp" && mv "$tmp" "$f"
       echo "$(date -Is) $topic $sha failed the owner declined this change to what done means" >> "$STATE/gate/history.log"
+      owner_acted
       echo "declined: ${sha:0:9} will not be merged"
     fi
     ;;
