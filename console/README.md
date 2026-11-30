@@ -206,7 +206,7 @@ you turn it on, the console only ever talks to the sandbox VMs.
 | `adminUser` | The admin login created in new VMs |
 | `templateVmid`, `vmidMin`, `vmidMax` | The cloud-init template and the id range for agent VMs |
 | `criticalVmids` | Ids the console must never act on |
-| `storage`, `snippetsStorage`, `snippetsDir` | Disk storage, and where cloud-init snippets go |
+| `storage`, `snippetsStorage`, `snippetsDir` | Disk storage, and where cloud-init snippets go. The disk storage must allow disk images; a thin pool, ZFS or a file-based storage (a directory, NFS) all work, and on a file-based one the disk is made as qcow2 so that it can be snapshotted |
 | `poolWarnPct`, `poolBlockPct` | Storage fill levels for a warning (80) and for refusing a deploy (90) |
 
 ### Plan with Claude, then import

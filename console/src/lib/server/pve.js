@@ -21,6 +21,7 @@ function script(t) {
     sec('template', `qm config ${t.templateVmid}`),
     sec('snippets', `pvesh get /storage/${q(t.snippetsStorage)} --output-format json`),
     sec('storage', `pvesm status --storage ${q(t.storage)}`),
+    sec('disks', `pvesh get /storage/${q(t.storage)} --output-format json`),
     sec('mem', 'free -m'),
     // The gateway's domain allow-list (read-only), to warn about a team that needs more:
     // the playbook's list and the domains the owner approved since (agent-allow, kit 0.16).
@@ -93,6 +94,13 @@ export function parseInspect(stdout, t) {
   } catch {
     snippets = false;
   }
+  // Can the disk storage hold VM disks at all? Asked before anything is created.
+  let images = false;
+  try {
+    images = String(JSON.parse(sec.disks?.out || '{}').content || '').split(',').includes('images');
+  } catch {
+    images = false;
+  }
   const gw = all.find((g) => g.vmid === t.gatewayVmid);
   const inRange = all.filter((g) => g.vmid >= t.vmidMin && g.vmid <= t.vmidMax);
 
@@ -111,6 +119,7 @@ export function parseInspect(stdout, t) {
       detail: sec.template?.rc === 0 ? (/^name:\s*(.+)$/m.exec(tpl)?.[1] || '') + (/^template:\s*1/m.test(tpl) ? '' : ' (not marked as a template)') : first(sec.template)
     },
     { id: 'snippets', label: `Storage ${t.snippetsStorage} holds snippets`, ok: snippets, detail: snippets ? '' : 'enable the "snippets" content type on it' },
+    { id: 'images', label: `Storage ${t.storage} holds VM disks`, ok: images, detail: images ? '' : sec.disks?.rc === 0 ? 'enable the "Disk image" content type on it' : first(sec.disks) || 'not found' },
     {
       id: 'pool',
       label: `Storage ${t.storage} has room`,

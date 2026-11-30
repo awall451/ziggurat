@@ -56,6 +56,9 @@ template: 1
 Name             Type     Status           Total            Used       Available        %
 local-lvm     lvmthin     active       300000000       245310000        54690000   81.77%
 @@rc 0
+@@disks
+{"content":"rootdir,images","storage":"local-lvm","thinpool":"data","type":"lvmthin","vgname":"pve"}
+@@rc 0
 @@mem
                total        used        free      shared  buff/cache   available
 Mem:           60000       34000       23000         100        1500       24500
@@ -71,7 +74,7 @@ describe('parseInspect', () => {
 
   it('passes a healthy target and flags the full pool as a warning', () => {
     expect(r.ok).toBe(true);
-    expect(r.checks.map((c) => [c.id, c.ok])).toEqual([['bridge', true], ['gateway', true], ['template', true], ['snippets', true], ['pool', true], ['vmids', true]]);
+    expect(r.checks.map((c) => [c.id, c.ok])).toEqual([['bridge', true], ['gateway', true], ['template', true], ['snippets', true], ['images', true], ['pool', true], ['vmids', true]]);
     expect(r.pool).toMatchObject({ pct: 81.77, level: 'warn' });
     expect(r.checks.find((c) => c.id === 'pool').warn).toBe(true);
     expect(r.memFreeMb).toBe(24500);
@@ -98,6 +101,27 @@ describe('parseInspect', () => {
       t
     );
     expect(broken.checks.filter((c) => !c.ok).map((c) => c.id)).toEqual(['bridge', 'gateway', 'template', 'snippets']);
+  });
+
+  it('reads a directory storage the same way as a thin pool', () => {
+    const dir = parseInspect(
+      OUT.replace(/local-lvm     lvmthin.*\n/, 'bulk             dir     active      1921725720       442188196      1381845412   23.01%\n').replace(
+        /@@disks\n.*\n/,
+        '@@disks\n{"content":"backup,iso,images,rootdir","path":"/bulk","storage":"bulk","type":"dir"}\n'
+      ),
+      { ...t, storage: 'bulk' }
+    );
+    expect(dir.ok).toBe(true);
+    expect(dir.pool).toMatchObject({ type: 'dir', pct: 23.01, level: 'ok' });
+    expect(dir.checks.find((c) => c.id === 'images')).toMatchObject({ ok: true, label: 'Storage bulk holds VM disks' });
+  });
+
+  it('refuses a storage that cannot hold VM disks, or is not there', () => {
+    const iso = parseInspect(OUT.replace('"content":"rootdir,images"', '"content":"iso,backup"'), t);
+    expect(iso.ok).toBe(false);
+    expect(iso.checks.find((c) => c.id === 'images')).toMatchObject({ ok: false, detail: 'enable the "Disk image" content type on it' });
+    const gone = parseInspect(OUT.replace(/@@disks\n.*\n@@rc 0/, "@@disks\nstorage 'local-lvm' does not exist\n@@rc 2"), t);
+    expect(gone.checks.find((c) => c.id === 'images')).toMatchObject({ ok: false, detail: "storage 'local-lvm' does not exist" });
   });
 
   it('copes with empty output', () => {
