@@ -94,14 +94,11 @@
   $effect(() => {
     for (const s of data.gateHeld?.settled || []) if (!settledSeen.some((x) => x.sha === s.sha)) settledSeen = [...settledSeen, s];
   });
-  // While something the owner approved is still being worked on, look again by itself.
-  const inFlight = $derived((data.gateHeld?.held || []).some((h) => gstate(h) === 'approved') || (data.packages?.requests || []).some((r) => ['approved', 'fetching', 'installing'].includes(r.state)));
+  // The page itself is reloaded every 10 s by the root layout; only the minutes shown need a clock.
+  const inFlight = $derived((data.gateHeld?.held || []).some((h) => gstate(h) === 'approved'));
   $effect(() => {
     if (!inFlight) return;
-    const t = setInterval(() => {
-      clock = Date.now();
-      if (!document.hidden) invalidateAll();
-    }, 30000);
+    const t = setInterval(() => (clock = Date.now()), 30000);
     return () => clearInterval(t);
   });
   const diffClass = (l) => (l.startsWith('+++') || l.startsWith('---') ? 'meta' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('@@') ? 'hunk' : '');
