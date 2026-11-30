@@ -8,7 +8,7 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
-  import { page } from '$app/state';
+  import { page, navigating } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import Popover from '$lib/components/Popover.svelte';
 
@@ -27,6 +27,18 @@
   });
 
   const project = $derived(page.data.project || null);
+
+  // A page that takes a moment to load shows a bar at the top, so a click never looks ignored.
+  // Not for the 10 s refresh above: that is not a navigation.
+  let loading = $state(false);
+  $effect(() => {
+    if (!navigating.to) {
+      loading = false;
+      return;
+    }
+    const t = setTimeout(() => (loading = true), 150);
+    return () => clearTimeout(t);
+  });
 
   // Phone width: the sections and Settings are in a menu. It closes when the page changes.
   let menu = $state(false);
@@ -62,6 +74,7 @@
 </svelte:head>
 
 <div class="app" style="--accent: {project?.accent || '#4fd8ff'}">
+  {#if loading}<div class="loading" role="progressbar" aria-label="Loading the page"></div>{/if}
   <header class="bar" class:band={!!project}>
     <a class="brand" class:short={crumb} href="/">
       <span class="logo"><Icon name="ziggurat" size={26} /></span>
@@ -107,6 +120,42 @@
 </div>
 
 <style>
+  .loading {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    z-index: 100;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .loading::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 30%;
+    /* White, so it shows on the project's accent band too. */
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loading::after {
+      animation: none;
+      left: 0;
+      width: 100%;
+      opacity: 0.7;
+    }
+  }
   .focusbar {
     display: flex;
     gap: 12px;

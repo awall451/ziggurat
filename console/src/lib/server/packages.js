@@ -23,7 +23,7 @@ import { parseHeaderFile } from './headerfile.js';
 import { audit } from './audit.js';
 import { kitAtLeast, peekStatus } from './live.js';
 import { validateTarget } from './schema.js';
-import { inspect, domainAllowed } from './pve.js';
+import { inspect, inspectCached, domainAllowed } from './pve.js';
 import { allowDomains, removeDomains, DOMAIN_RE } from './gateway.js';
 import { maskSecrets } from './mask.js';
 
@@ -124,7 +124,7 @@ function targetFor(project) {
  * The project's requests, newest first, with the lead's reason and which
  * domains the gateway still lacks. Never throws; an unreachable VM gives an error.
  */
-export async function requests(project) {
+export async function requests(project, { fresh = false } = {}) {
   const res = await kit(project, 'agent-kit-packages', ['status']);
   if (res.code !== 0) return { requests: [], error: (res.stderr || `exit ${res.code}`).trim().slice(-200), gateway: null };
   const list = parseStatus(res.stdout);
@@ -136,7 +136,8 @@ export async function requests(project) {
   let allowed = null;
   let extra = null;
   if (target && list.some((r) => !r.decision && r.what.domains.length)) {
-    const seen = await inspect(target).catch(() => null);
+    // The page shows the last look at the gateway; only a decision waits for a fresh one.
+    const seen = fresh ? await inspect(target).catch(() => null) : inspectCached(target);
     allowed = seen?.allowed || null;
     // The domains the owner added since the gateway was made: these can be taken back.
     extra = seen?.allowedExtra || null;
@@ -155,8 +156,7 @@ export async function requests(project) {
 export async function extraDomains(project) {
   const target = targetFor(project);
   if (!target) return null;
-  const seen = await inspect(target).catch(() => null);
-  return seen?.allowedExtra || null;
+  return inspectCached(target)?.allowedExtra || null;
 }
 
 /** Take a domain the owner added back off the gateway's allow-list. */
@@ -370,7 +370,7 @@ export async function decideRequest(user, project, rid, decision) {
   let added = [];
   let requested = null;
   if (decision === 'approve') {
-    const { requests: list } = await requests(project);
+    const { requests: list } = await requests(project, { fresh: true });
     const r = list.find((x) => x.rid === rid);
     if (!r) throw new Error('No such request');
     if (r.decision) throw new Error('Already decided');

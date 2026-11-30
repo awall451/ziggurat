@@ -6,6 +6,8 @@ import { hostScript, setHostKey, q } from './ssh.js';
 import { validateTarget, targetNet } from './schema.js';
 
 const CACHE_MS = 30_000;
+const STALE_MS = 5 * 60_000; // inspectCached: how old a look may be before it is redone in the background
+const inflight = new Map(); // target id -> the look in progress
 const cache = new Map(); // target id -> {at, value}
 
 function script(t) {
@@ -151,16 +153,37 @@ export function domainAllowed(allowed, domain) {
  * Ask the target's Proxmox host. Never throws: a host that cannot be reached
  * comes back as {ok: false, error}.
  */
-export async function inspect(target, { fresh = false } = {}) {
+export function inspect(target, { fresh = false } = {}) {
+  const id = target?.id;
+  if (!fresh && id) {
+    const hit = cache.get(id);
+    if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.value);
+  }
+  // One look at a time per target: concurrent pages share it (it takes seconds through the bastion).
+  if (id && inflight.has(id)) return inflight.get(id);
+  const p = inspectNow(target).finally(() => id && inflight.delete(id));
+  if (id) inflight.set(id, p);
+  return p;
+}
+
+/**
+ * For display only: the last look at the target, whatever its age, at once.
+ * A look older than STALE_MS is redone in the background; null the first
+ * time (a look is started). A page never waits on the Proxmox host.
+ */
+export function inspectCached(target) {
+  const hit = target?.id ? cache.get(target.id) : null;
+  if (!hit || Date.now() - hit.at > STALE_MS) inspect(target, { fresh: !!hit }).catch(() => {});
+  return hit ? hit.value : null;
+}
+
+async function inspectNow(target) {
   let t;
   try {
     t = validateTarget(target);
   } catch (e) {
     return { ok: false, error: `This target's settings are not valid: ${e.message}`, checks: [], guests: [], at: Date.now() };
   }
-  const hit = cache.get(t.id);
-  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-
   let value;
   if (!t.pveHostKey) {
     value = { ok: false, error: 'No host key is saved for this target. Add the Proxmox host key first; the console does not trust a host on first contact.', checks: [], guests: [] };
@@ -182,4 +205,5 @@ export async function inspect(target, { fresh = false } = {}) {
 
 export function forgetInspect(id) {
   cache.delete(id);
+  inflight.delete(id);
 }

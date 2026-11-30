@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zc-pve-'));
 process.env.CONSOLE_DATA_DIR = root;
-const { parseInspect, inspect } = await import('../src/lib/server/pve.js');
+const { parseInspect, inspect, inspectCached, forgetInspect } = await import('../src/lib/server/pve.js');
 const { hostArgs, setHostKey, sshArgs } = await import('../src/lib/server/ssh.js');
 const { validateTarget } = await import('../src/lib/server/schema.js');
 
@@ -112,6 +112,27 @@ describe('inspect', () => {
     const r = await inspect(t, { fresh: true });
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/host key/i);
+  });
+
+  it('shares one look between callers', async () => {
+    const a = inspect({ ...t, id: 'shared' }, { fresh: true });
+    const b = inspect({ ...t, id: 'shared' });
+    expect(await b).toBe(await a);
+  });
+
+  it('inspectCached never waits: null first, then the last look, redone in the background when old', async () => {
+    const x = { ...t, id: 'cached' };
+    forgetInspect('cached');
+    expect(inspectCached(x)).toBeNull();
+    await inspect(x); // the background look started above
+    const first = inspectCached(x);
+    expect(first?.error).toMatch(/host key/i);
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60_000);
+    expect(inspectCached(x)).toBe(first); // still served while a new look runs
+    await inspect(x);
+    spy.mockRestore();
+    expect(inspectCached(x)).not.toBe(first);
   });
 
   it('reports bad settings instead of throwing', async () => {

@@ -31,14 +31,13 @@ export function focusAll(statusOf = (id) => peekStatus(id)) {
 }
 
 /**
- * Every team in focus, from statuses fetched now (each cached for seconds; a
- * VM that does not answer within `ms` counts with its last known status).
+ * Every team in focus, from the last known status of each team. Stale ones are
+ * refreshed in the background (getStatus shares one call per VM): every page
+ * shows this bar, so no page waits on the slowest VM.
  */
-export async function focusAllSoon(ms = 1500) {
-  const list = visible();
-  const got = await Promise.all(list.map((p) => Promise.race([getStatus(p).catch(() => null), new Promise((r) => setTimeout(() => r(peekStatus(p.id)), ms))])));
-  const byId = new Map(list.map((p, i) => [p.id, got[i]]));
-  return focusAll((id) => byId.get(id));
+export async function focusAllSoon() {
+  for (const p of visible()) getStatus(p).catch(() => null);
+  return focusAll((id) => peekStatus(id));
 }
 
 // The focuses that asked for the other teams to be paused: {teamId: {until}}
