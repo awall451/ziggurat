@@ -8,6 +8,10 @@
 #   - Node 22 + Claude Code installed for `agent`
 #   - Runs agent-wall-check from inside the VM, then snapshots "provisioned"
 #
+# The disk goes on agent_vm_storage. A thin pool or ZFS takes it as it is. On
+# a file-based storage (a directory, NFS...) it is cloned as qcow2, because
+# the "provisioned" snapshot at the end cannot be taken of a raw file.
+#
 # Prereqs: agent-network.yml, create-agent-gateway.yml.
 #
 # Usage:
@@ -28,6 +32,8 @@
     agent_vm_memory_mb: 12288
     agent_vm_disk_gb: 40
     agent_vm_storage: local-lvm
+    # Storage types that hold a disk as a file: the clone asks for qcow2 there.
+    agent_vm_file_storage_types: [dir, nfs, cifs, glusterfs, cephfs, btrfs]
     cloud_user: "{{ admin_user }}"
     ssh_pubkey_local_path: "{{ admin_ssh_pubkey }}"
     ssh_pubkey_remote_path: "/tmp/agent-vm-ssh.pub"
@@ -178,10 +184,32 @@
         mode: "0644"
       when: vm_probe.rc != 0
 
+    - name: What kind of storage does the disk go on?
+      ansible.builtin.command: "pvesm status --storage {{ agent_vm_storage }}"
+      register: storage_probe
+      failed_when: false
+      changed_when: false
+      check_mode: false
+
+    - name: The storage must be there and active
+      ansible.builtin.assert:
+        that:
+          - storage_row | length >= 3
+          - storage_row[2] == 'active'
+        fail_msg: "Storage {{ agent_vm_storage }} is not there or not active on this host. Nothing was created."
+      vars:
+        storage_row: "{{ (storage_probe.stdout_lines | map('trim') | select('match', '^' ~ (agent_vm_storage | regex_escape) ~ '\\s') | list | first | default('')).split() }}"
+
+    - name: A file-based storage gets a qcow2 disk
+      ansible.builtin.set_fact:
+        agent_vm_clone_format: "{{ '--format qcow2' if storage_row[1] in agent_vm_file_storage_types else '' }}"
+      vars:
+        storage_row: "{{ (storage_probe.stdout_lines | map('trim') | select('match', '^' ~ (agent_vm_storage | regex_escape) ~ '\\s') | list | first | default('')).split() }}"
+
     - name: Clone template, size it, wire it to the isolated bridge
       ansible.builtin.shell: |
         set -e
-        qm clone {{ agent_template_vmid }} {{ vm.vmid }} --name {{ vm.name }} --full 1 --storage {{ agent_vm_storage }}
+        qm clone {{ agent_template_vmid }} {{ vm.vmid }} --name {{ vm.name }} --full 1 --storage {{ agent_vm_storage }} {{ agent_vm_clone_format }}
         qm resize {{ vm.vmid }} scsi0 {{ agent_vm_disk_gb }}G
         qm set {{ vm.vmid }} --cores {{ agent_vm_cores }} --memory {{ agent_vm_memory_mb }} --balloon 0
         qm set {{ vm.vmid }} --net0 virtio,bridge={{ agent_bridge }}
