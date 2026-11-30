@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
+  import { refreshNow } from '$lib/refresh.js';
   import { when } from '$lib/format.js';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import EventStream from '$lib/components/EventStream.svelte';
@@ -18,7 +19,7 @@
   onMount(() => {
     const t = setInterval(() => {
       now = Date.now();
-      if (d.running && document.visibilityState === 'visible') invalidateAll().catch(() => {});
+      if (d.running) refreshNow();
     }, 2000);
     return () => clearInterval(t);
   });

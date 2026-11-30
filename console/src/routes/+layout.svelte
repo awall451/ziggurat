@@ -8,6 +8,7 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
+  import { refreshNow } from '$lib/refresh.js';
   import { page, navigating } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import Popover from '$lib/components/Popover.svelte';
@@ -20,8 +21,8 @@
   onMount(() => {
     document.getElementById('boot')?.remove();
     const t = setInterval(() => {
-      // A refresh cut short by leaving the page is not an error.
-      if (document.visibilityState === 'visible') invalidateAll().catch(() => {});
+      // Skipped while a click is loading: see refreshNow.
+      refreshNow();
     }, 10000);
     return () => clearInterval(t);
   });

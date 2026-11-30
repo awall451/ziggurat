@@ -56,7 +56,13 @@ dayend=$(date -d 'tomorrow 00:00' +%s 2>/dev/null)
 # What waits for the owner besides the lead's questions: changes to the checks that
 # the gate holds (kit 0.14), and package or domain requests without a decision
 # (kit 0.16). Counted from files anyone may read; an older kit has none.
-held=$(grep -l '"status": *"held"' "$STATE"/gate/results/*.json 2>/dev/null | wc -l)
+# A held change the owner approved is being judged again by the gate: it no longer waits on them.
+held=0
+for f in $(grep -l '"status": *"held"' "$STATE"/gate/results/*.json 2>/dev/null); do
+  sha=$(grep -oE '"sha": *"[0-9a-f]{40}"' "$f" | grep -oE '[0-9a-f]{40}' | head -1)
+  [ -n "$sha" ] && [ -e "$STATE/gate/approved/$sha" ] && continue
+  held=$((held + 1))
+done
 pkgwait=0
 for r in "$STATE"/packages-out/*.md; do
   [ -f "$r" ] && [ ! -L "$r" ] || continue
