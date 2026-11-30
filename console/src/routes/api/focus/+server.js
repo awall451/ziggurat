@@ -10,7 +10,7 @@ export async function GET() {
 
 /**
  * Focus mode (kit 0.27):
- * {action: 'start', project, mode: 'until' | 'cycles' | 'open', until, cycles, perDay, pauseOthers, endPause}
+ * {action: 'start', project, mode: 'until' | 'cycles' | 'open', until, cycles, perDay, pauseOthers, endPause, resume}
  * (several teams may be in focus at once, #115; `endPause` ends the team's own pause for another focus first)
  * {action: 'stop', project}
  * {action: 'resume', project}: a focus paused while blocked on the owner carries on (kit 0.37)
@@ -28,7 +28,9 @@ export async function POST({ request, locals }) {
         cycles: Number.isInteger(b.cycles) ? b.cycles : null,
         perDay: Number.isInteger(b.perDay) ? b.perDay : null,
         pauseOthers: b.pauseOthers === true,
-        endPause: b.endPause === true
+        endPause: b.endPause === true,
+        // A halted team is resumed first (#113).
+        resume: b.resume === true
       });
     }
     if (b.action === 'stop') return focus.stopFocus(user, project);

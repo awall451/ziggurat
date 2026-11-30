@@ -152,6 +152,27 @@ describe('starting and stopping a focus', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('a halted team is resumed first, only when the owner asked (#113)', async () => {
+    statuses.alpha = up({ control: 'run oneshot 20261130T181606Z-o-b7c139 2026-11-30T18:14:59+00:00', timerEnabled: false });
+    expect(focus.focusView().find((t) => t.id === 'alpha').halted).toBe(true);
+    expect(focus.focusView().find((t) => t.id === 'beta').halted).toBe(false);
+    await expect(focus.startFocus(user, getProject('alpha'), { mode: 'open', perDay: 12 })).rejects.toThrow(/halted: resume it/);
+    expect(calls).toEqual([]);
+    const out = await focus.startFocus(user, getProject('alpha'), { mode: 'open', perDay: 12, resume: true });
+    expect(calls).toEqual([
+      ['alpha', 'agent-kit-resume'],
+      ['alpha', 'agent-kit-focus', 'set', '--open', '--per-day', '12']
+    ]);
+    expect(out.detail).toMatch(/Alpha is resumed and is in focus/);
+  });
+
+  it('a resume the VM refuses starts no focus', async () => {
+    statuses.alpha = up({ control: 'stop owner halt 2026-11-30T10:00:00+00:00', timerEnabled: false });
+    refuse.add('alpha undefined'); // agent-kit-resume takes no arguments
+    await expect(focus.startFocus(user, getProject('alpha'), { mode: 'open', perDay: 12, resume: true })).rejects.toThrow(/Could not resume Alpha/);
+    expect(calls).toEqual([['alpha', 'agent-kit-resume']]);
+  });
+
   it('stopping ends the focus and the pauses made for it', async () => {
     statuses.beta = up({ focus: { on: null, paused: { until: 1, for: 'alpha' }, ended: null } });
     const out = await focus.stopFocus(user, getProject('alpha'));
