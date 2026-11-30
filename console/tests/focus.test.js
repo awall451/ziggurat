@@ -58,7 +58,7 @@ beforeEach(() => {
 
 describe('what the VM says about focus', () => {
   it('reads focus, pause and how the last one ended; keeps only what it knows', () => {
-    expect(focusOf('{"focus":{"since":1795400000,"until":null,"cycles":4,"perDay":12,"done":1},"paused":null,"ended":null}').on).toEqual({ since: 1795400000, until: null, cycles: 4, perDay: 12, done: 1, hold: null });
+    expect(focusOf('{"focus":{"since":1795400000,"until":null,"cycles":4,"perDay":12,"done":1},"paused":null,"ended":null}').on).toEqual({ since: 1795400000, until: null, cycles: 4, perDay: 12, done: 1, hold: null, blocked: null });
     expect(focusOf('{"focus":null,"paused":{"since":1,"until":1795400000,"for":"alpha"},"ended":{"at":1795300000,"reason":"its time has come<script>"}}')).toMatchObject({
       on: null,
       paused: { until: 1795400000, for: 'alpha' },
@@ -69,6 +69,22 @@ describe('what the VM says about focus', () => {
     expect(focusOf('{"focus":{"since":1,"perDay":6},"hold":{"id":"20261123T223454Z-o-4fabf3","at":1795489200}}').on.hold).toEqual({ id: '20261123T223454Z-o-4fabf3', at: 1795489200, kind: 'job' });
     expect(focusOf('{"focus":{"since":1,"perDay":6},"hold":{"id":"x; rm","at":1795489200}}').on.hold).toBeNull();
     expect(focusOf('')).toBeNull();
+  });
+});
+
+describe('a focus paused while blocked on the owner (kit 0.37)', () => {
+  it('is read with its reason, cleaned', () => {
+    const f = focusOf('{"focus":{"since":1795400000,"until":null,"cycles":null,"perDay":12,"done":3,"blocked":{"since":1795401000,"reason":"your approval of check-x <b>"}},"paused":null,"ended":null}');
+    expect(f.on.blocked).toEqual({ since: 1795401000, reason: 'your approval of check-x b' });
+    expect(focusOf('{"focus":{"since":1,"perDay":2,"blocked":{"since":"x"}}}').on.blocked).toBeNull();
+  });
+
+  it('resume asks the VM to carry on', async () => {
+    const out = await focus.resumeFocus(user, getProject('alpha'));
+    expect(calls).toEqual([['alpha', 'agent-kit-focus', 'resume']]);
+    expect(out.detail).toMatch(/carries on/);
+    refuse.add('alpha resume');
+    await expect(focus.resumeFocus(user, getProject('alpha'))).rejects.toThrow(/no resume here/);
   });
 });
 

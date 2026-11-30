@@ -589,13 +589,15 @@
           </ul>
         {/if}
         {#if data.packages.extra?.length}
-          <p class="dim small">
-            Added to the gateway's allow-list since it was made, for every agent VM behind it:
+          <p class="dim small">Added to the gateway's allow-list since it was made, for every agent VM behind it:</p>
+          <ul class="domains">
             {#each data.packages.extra as d (d)}
-              <span class="mono">{d}</span>
-              {#if p.canControl}<button class="btn quiet sm" disabled={pkgBusy === d} onclick={() => removeDomain(d)} title="Take this domain off the allow-list">Remove</button>{/if}
+              <li>
+                <span class="mono small">{d}</span>
+                {#if p.canControl}<button class="btn quiet sm" disabled={pkgBusy === d} onclick={() => removeDomain(d)} title="Take {d} off the allow-list">Remove</button>{/if}
+              </li>
             {/each}
-          </p>
+          </ul>
         {/if}
       </section>
     {/if}
@@ -688,6 +690,26 @@
 </div>
 
 <style>
+  .domains {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .domains li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 4px 3px 10px;
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+    border-radius: 999px;
+    max-width: 100%;
+  }
+  .domains .mono {
+    overflow-wrap: anywhere;
+  }
   .pkgs {
     list-style: none;
     margin: 8px 0 0;

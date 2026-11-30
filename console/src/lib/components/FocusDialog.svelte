@@ -3,7 +3,7 @@
   // while; the teams not in focus keep their schedules or are paused. Several
   // teams can be in focus at once (#115): they share the usage window, shown
   // here before the next one starts. Each VM ends its focus or pause by
-  // itself; the team also stops early when it is blocked on the owner.
+  // itself; while the team is blocked on the owner it pauses and carries on when the owner acts (kit 0.37).
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import Modal from '$lib/components/Modal.svelte';
@@ -185,7 +185,7 @@
       </div>
     {/if}
 
-    <p class="small dim">The focus ends early, by itself, when {name} is blocked on you: its lead says so, or two cycles in a row change only its notes.</p>
+    <p class="small dim">When {name} is blocked on you (its lead says so, or two cycles in a row change only its notes) the focus pauses instead of spending cycles, and carries on by itself once you answer, approve or decide something.</p>
     {#if problem}<p class="small s-failed" role="alert">{problem}</p>{:else if why}<p class="small s-interrupted">{why}</p>{/if}
   </div>
   <div class="actions">

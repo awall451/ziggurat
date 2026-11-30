@@ -38,6 +38,9 @@ ETC=${AGENT_KIT_ETC:-/etc/agent-kit}
 OPT=${AGENT_KIT_OPT:-/opt/agent-kit}
 # shellcheck source=/dev/null
 source "$ETC/project.env"
+
+# The owner did something the team can see: a focus paused while blocked on them resumes (kit 0.37).
+owner_acted() { touch "$STATE/owner-acted" 2> /dev/null && chmod 644 "$STATE/owner-acted" 2> /dev/null; }
 PATH=${AGENT_KIT_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 export PATH
 P=$STATE/packages
@@ -152,6 +155,7 @@ case "${1:-status}" in
     install -d -m 755 "$P" "$P/.owner" "$P/results" "$P/logs" "$P/needs" "$P/files"
     st=approved; [ "$1" = deny ] && st=denied
     printf '%s %s %s\n' "$st" "$(date -u +%FT%TZ)" "$what" > "$P/.owner/.$rid.tmp" && mv "$P/.owner/.$rid.tmp" "$P/.owner/$rid"
+    owner_acted
     echo "$st $rid: $what"
     ;;
 
@@ -255,6 +259,7 @@ case "${1:-status}" in
     echo "--- tried again $(stamp) ---" >> "$P/logs/$rid.log"
     # Newest decisions go last: a retry does not jump the queue.
     touch "$P/.owner/$rid"
+    owner_acted
     echo "retry $rid"
     ;;
 

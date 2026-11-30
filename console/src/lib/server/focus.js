@@ -2,7 +2,7 @@
 // in cycles back to back for a while, the teams not in focus optionally paused.
 // Each VM keeps its own focus or pause (agent-kit-focus) and ends it by itself
 // at its time; the console starts and stops it, and ends the pauses of a focus
-// that has ended in another way (its cycles done, blocked on the owner,
+// that has ended in another way (its cycles done, its time, or, before kit 0.37, blocked on the owner;
 // switched off). A VM's pause names one focus; when several focuses asked for
 // pauses, it names the one that ends last, and passes to another such focus
 // when that one ends early.
@@ -155,6 +155,16 @@ export async function startFocus(user, project, input) {
   const also = focusAll((id) => statuses.get(id)).filter((f) => f.id !== project.id);
   const shared = also.length ? ` In focus with ${also.map((f) => f.name).join(', ')}: they share the usage window.` : '';
   return { ok: true, detail: `${project.name} is in focus: cycles back to back, at most ${input.perDay} a day.${shared}${tail}${miss}`, paused, notPaused };
+}
+
+/** Resume a focus paused while the team was blocked on the owner (kit 0.37): the next cycle starts now. */
+export async function resumeFocus(user, project) {
+  const res = await kit(project, 'agent-kit-focus', ['resume'], { timeout: 60000 });
+  const ok = res.code === 0;
+  audit(user, project.id, 'focus-resume', {}, { ok, detail: ok ? null : words(res) });
+  invalidateStatus(project.id);
+  if (!ok) throw fail(502, words(res));
+  return { ok: true, detail: `${project.name} carries on with its focus: the next cycle starts now.` };
 }
 
 /** End a focus now, and the pauses made for it (or pass them to another focus that wants them). */
