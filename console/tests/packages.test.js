@@ -35,7 +35,12 @@ vi.mock('../src/lib/server/ssh.js', async (original) => ({
 }));
 vi.mock('../src/lib/server/pve.js', async (original) => ({
   ...(await original()),
-  inspect: async () => ({ allowed: vm.allowed, allowedExtra: ['go.dev'] }),
+  inspect: async () => {
+    vm.inspected = (vm.inspected || 0) + 1;
+    return { allowed: vm.allowed, allowedExtra: ['go.dev'] };
+  },
+  // The page's path: the last look at the gateway, never a wait.
+  inspectCached: () => ({ allowed: vm.allowed, allowedExtra: ['go.dev'] }),
   forgetInspect: () => {}
 }));
 vi.mock('../src/lib/server/live.js', async (original) => ({
@@ -115,6 +120,15 @@ describe('requests', () => {
     expect(out.extra).toEqual(['go.dev']);
     // A reason for another request than the one the VM reports is not shown.
     expect(out.requests.find((r) => r.rid === R2).reason).toBeNull();
+  });
+
+  it('shows the last look at the gateway without waiting for a new one', async () => {
+    vm.status = line({ rid: R1, request: 'recipe:go@1.23.4' });
+    vm.inspected = 0;
+    await pk.requests(project);
+    expect(vm.inspected).toBe(0);
+    await pk.requests(project, { fresh: true });
+    expect(vm.inspected).toBe(1);
   });
 });
 

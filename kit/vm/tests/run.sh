@@ -105,10 +105,20 @@ ask=$(echo "Grid or list for the field menu?" | "$BIN/owner-inbox" ask menu-styl
 check "ask is written with its default" '[ -f "$S/outbox/$ask.md" ] && grep -q "^Default: Go with a list$" "$S/outbox/$ask.md"'
 asks=$("$BIN/owner-inbox" asks)
 check "ask shows as unanswered" 'grep -q "$ask  no answer yet" <<< "$asks"'
+check "the prompt lists the open question by id" 'grep -q "^  $ask$" <<< "$("$BIN/owner-inbox" prompt)"'
+ask2=$(echo "Red or blue?" | "$BIN/owner-inbox" ask colour --default "Blue" | sed -n 's/^asked: \([^.]*\)\..*/\1/p')
+refuse "decided without saying what was done" bash -c ": | '$BIN/owner-inbox' decided $ask2"
+refuse "decided for a question that does not exist" bash -c "echo x | '$BIN/owner-inbox' decided 20250101T000000Z-a-nope"
+refuse "decided for an owner message" bash -c "echo x | '$BIN/owner-inbox' decided 20250101T000000Z-o-nope"
+echo "Went with blue; it shipped in cycle 4." | "$BIN/owner-inbox" decided "$ask2" > /dev/null
+check "decided is written for the console" 'grep -q "^Decided: " "$S/outbox/$ask2.decided.md" && grep -q "Went with blue" "$S/outbox/$ask2.decided.md"'
+check "asks shows it as decided" 'grep -q "$ask2  decided by you" <<< "$("$BIN/owner-inbox" asks)"'
+check "the prompt no longer lists a decided question" '! grep -q "$ask2" <<< "$("$BIN/owner-inbox" prompt)"'
 mkdir -p "$T/work/a"; echo "List is fine." > "$T/work/a/body.md"
 tarball a | "$BIN/agent-kit-inbox" put 20260101T110000Z-o-answer1 note owner "$ask" > /dev/null
 asks=$("$BIN/owner-inbox" asks)
 check "owner's answer links to the ask" 'grep -q "$ask  answered in 20260101T110000Z-o-answer1" <<< "$asks"'
+refuse "decided after the owner answered" bash -c "echo x | '$BIN/owner-inbox' decided $ask"
 refuse "answer with a bad ask id" bash -c "tar -c -C '$T/work/a' . | '$BIN/agent-kit-inbox' put 20260101T110001Z-o-answer2 note owner 'x; id'"
 
 echo "== agent-kit-issues, owner-issues"

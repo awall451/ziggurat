@@ -7,6 +7,7 @@
 #   owner-inbox reply <id> done|planned|declined [--attach <file>]...   (text on stdin)
 #   owner-inbox ask <slug> --default "<what you do if unanswered>"      (question on stdin)
 #   owner-inbox asks                         your questions and whether they were answered
+#   owner-inbox decided <ask-id>             you went with your default (what you did on stdin, kit 0.36)
 #   owner-inbox prompt                       the protocol plus open messages (added to the lead's prompt)
 #   owner-inbox oneshot <id>                 the job in full and the rules of a one-shot cycle (end of its prompt)
 #   owner-inbox oneshot <id> --head          the notice that goes before everything else in that prompt
@@ -15,6 +16,7 @@
 #   $STATE/inbox/<id>/message.md, att/   root-owned: only the owner can write here
 #   $STATE/outbox/<id>.md, <id>.d/       replies and their attachments (agent-written)
 #   $STATE/outbox/<stamp>-a-<slug>.md    questions from the lead
+#   $STATE/outbox/<ask-id>.decided.md    the lead went with its default for that question
 set -uo pipefail
 ETC=${AGENT_KIT_ETC:-/etc/agent-kit}
 # shellcheck source=/dev/null
@@ -29,6 +31,7 @@ shopt -s nullglob
 die() { echo "owner-inbox: $*" >&2; exit 2; }
 header() { sed -n "1,/^---\$/s/^$2: //p" "$1" 2>/dev/null | head -1; }
 body() { sed '1,/^---$/d' "$1" 2>/dev/null; }
+answered_in() { grep -ls "^In-Reply-To: $1\$" "$IN"/2*/message.md 2>/dev/null | head -1; }
 reply_status() { sed -n '1s/^Status: \(done\|planned\|declined\)$/\1/p' "$OUT/$1.md" 2>/dev/null; }
 
 # Owner messages that still need an answer: not closed by the owner, and the
@@ -126,9 +129,24 @@ case "${1:-list}" in
     for f in "$OUT"/2*-a-*.md; do
       id=$(basename "$f" .md)
       [[ $id =~ $ID_RE ]] || continue
-      answer=$(grep -ls "^In-Reply-To: $id\$" "$IN"/2*/message.md 2>/dev/null | head -1)
-      if [ -n "$answer" ]; then echo "$id  answered in $(basename "$(dirname "$answer")")"; else echo "$id  no answer yet"; fi
+      answer=$(answered_in "$id")
+      if [ -n "$answer" ]; then echo "$id  answered in $(basename "$(dirname "$answer")")"
+      elif [ -f "$OUT/$id.decided.md" ]; then echo "$id  decided by you"
+      else echo "$id  no answer yet"; fi
     done
+    ;;
+
+  decided)
+    id=${2:-}
+    [[ $id =~ $ID_RE && $id == *-a-* ]] || die "usage: owner-inbox decided <ask-id>  (what you did on stdin)"
+    [ -f "$OUT/$id.md" ] || die "no such question: $id"
+    [ -z "$(answered_in "$id")" ] || die "the owner already answered $id"
+    text=$(head -c 2000 | tr -d '\r')
+    [ -n "$(printf '%s' "$text" | tr -d '[:space:]')" ] || die "say in a line or two what you did (on stdin)"
+    tmp=$OUT/.$id.decided.tmp
+    { printf 'Decided: %s\n---\n' "$(date -u +%FT%TZ)"; printf '%s\n' "$text"; } > "$tmp" || die "could not write the decision"
+    mv "$tmp" "$OUT/$id.decided.md"
+    echo "recorded: $id no longer waits on the owner"
     ;;
 
   prompt)
@@ -170,6 +188,8 @@ To ask the owner something (a design decision you are unsure about), use
 `owner-inbox ask <slug> --default "<what you will do if there is no answer>"` with the question and the
 options on stdin. Then carry on with that default: never wait for an answer. The answer comes back as
 an owner message. Only you, the lead, reply or ask; your agents do not.
+Once you have acted on your default and the question no longer needs the owner, record it with
+`owner-inbox decided <id>` and a line or two on stdin saying what you did. It then stops waiting on them.
 
 ### Escalations
 
@@ -205,8 +225,13 @@ EOF
         : > "$OUT/.seen/$id" 2>/dev/null
       done
     fi
-    pending=$("$0" asks 2>/dev/null | grep -c 'no answer yet')
-    [ "${pending:-0}" -gt 0 ] && echo && echo "You have $pending question(s) to the owner without an answer yet (\`owner-inbox asks\`). Keep to your stated defaults."
+    pending=$("$0" asks 2>/dev/null | sed -n 's/  no answer yet$//p')
+    if [ -n "$pending" ]; then
+      echo
+      echo "You have $(wc -l <<< "$pending") question(s) to the owner without an answer yet. Keep to your stated defaults."
+      echo "For each one you have acted on, run \`owner-inbox decided <id>\` (what you did on stdin):"
+      sed 's/^/  /' <<< "$pending" | head -20
+    fi
     exit 0
     ;;
 
@@ -297,6 +322,6 @@ EOF
     ;;
 
   *)
-    die "unknown command: $1 (list, show, reply, ask, asks, prompt, oneshot)"
+    die "unknown command: $1 (list, show, reply, ask, asks, decided, prompt, oneshot)"
     ;;
 esac

@@ -59,6 +59,29 @@ describe('threads', () => {
     expect(fb.openAskCount(project)).toBe(1);
   });
 
+  it('a question the lead decided by default, or the owner marked read, no longer waits', () => {
+    const out = path.join(base, 'outbox');
+    const OPEN = '20260101T120000Z-a-open-one';
+    fs.writeFileSync(path.join(out, `${OPEN}.decided.md`), 'Decided: 2026-01-02T10:00:00Z\n---\nKept the old format.\n');
+    let a = fb.threads(project).asks.find((x) => x.id === OPEN);
+    expect(a).toMatchObject({ state: 'decided', open: false, decided: { at: '2026-01-02T10:00:00Z', text: 'Kept the old format.' } });
+    expect(fb.openAskCount(project)).toBe(0);
+    fs.rmSync(path.join(out, `${OPEN}.decided.md`));
+    fs.writeFileSync(path.join(out, `${OPEN}.decided.md`), 'Decided: whenever\n---\nx\n');
+    expect(fb.threads(project).asks.find((x) => x.id === OPEN).state).toBe('waiting');
+    fs.rmSync(path.join(out, `${OPEN}.decided.md`));
+
+    fb.markAskRead(project, OPEN, { name: 'owner' });
+    a = fb.threads(project).asks.find((x) => x.id === OPEN);
+    expect(a).toMatchObject({ state: 'read', open: false, read: { by: 'owner' } });
+    expect(() => fb.markAskRead(project, '20260101T120000Z-a-nope', {})).toThrow('No such question');
+    expect(() => fb.markAskRead(project, '../x', {})).toThrow('Bad question id');
+    fb.unmarkAsk(project, OPEN);
+    expect(fb.threads(project).asks.find((x) => x.id === OPEN).state).toBe('waiting');
+    // An answer wins over everything else.
+    expect(fb.threads(project).asks.find((x) => x.id === ASK).state).toBe('answered');
+  });
+
   it('ignores outbox files that are not replies to sent messages or valid questions', () => {
     const t = fb.threads(project);
     expect(t.messages.map((m) => m.id).sort()).toEqual([MSG, MSG2]);

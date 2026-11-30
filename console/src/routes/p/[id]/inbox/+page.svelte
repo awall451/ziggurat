@@ -265,6 +265,29 @@
     }
   }
 
+  // The lead's questions: finished ones (answered, decided by the lead, marked read) behind a toggle.
+  let showDoneAsks = $state(false);
+  let askBusy = $state('');
+  let askProblem = $state({});
+  const ASK_STATE = { waiting: ['halted', 'Waiting on you'], answered: ['done', 'Answered'], decided: ['done', 'Lead went with its default'], read: ['interrupted', 'Marked read'] };
+  const openAsks = $derived(data.asks.filter((a) => a.open));
+  const doneAsks = $derived(data.asks.filter((a) => !a.open));
+  const shownAsks = $derived(showDoneAsks ? [...openAsks, ...doneAsks] : openAsks);
+  async function markAsk(a, action) {
+    askBusy = a.id;
+    askProblem = { ...askProblem, [a.id]: '' };
+    try {
+      const res = await fetch(`${base}/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, id: a.id }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.message || 'That did not work');
+      await invalidateAll();
+    } catch (e) {
+      askProblem = { ...askProblem, [a.id]: e.message };
+    } finally {
+      askBusy = '';
+    }
+  }
+
   function answer(ask) {
     replyTo = ask;
     tier = 'priority';
@@ -578,11 +601,17 @@
     {/if}
 
     <section class="block">
-      <h2>Questions from {lead}</h2>
-      {#each data.asks as a (a.id)}
+      <div class="row">
+        <h2>Questions from {lead}</h2>
+        {#if doneAsks.length}
+          <label class="check small dim"><input type="checkbox" bind:checked={showDoneAsks} /> Show finished ({doneAsks.length})</label>
+        {/if}
+      </div>
+      {#each shownAsks as a (a.id)}
+        {@const [cls, word] = ASK_STATE[a.state] || ASK_STATE.waiting}
         <article class="panel msg" class:answered={!a.open}>
           <header>
-            <span class="pill {a.open ? 'halted' : 'done'}">{a.open ? 'Waiting on you' : 'Answered'}</span>
+            <span class="pill {cls}">{a.state === 'decided' ? `${lead} went with its default` : word}</span>
             <span class="mono small dim">{a.slug}</span>
             <span class="grow"></span>
             <span class="dim small mono">{when(a.askedAt)}</span>
@@ -590,10 +619,29 @@
           <!-- sanitised by md() -->
           <div class="md">{@html md(a.text, { breaks: true })}</div>
           <div class="well default small"><span class="dim">If you do not answer, {lead} will:</span> {a.default}</div>
-          {#if a.open && p.canControl}<footer class="actions end"><button class="btn primary sm" onclick={() => answer(a)}>Answer</button></footer>{/if}
+          {#if a.decided}
+            <p class="small"><span class="dim">{lead} went with it {when(a.decided.at)}:</span> {a.decided.text}</p>
+          {:else if a.state === 'read'}
+            <p class="small dim">You marked this read {when(a.read.at)}. {lead} keeps to its default.</p>
+          {/if}
+          {#if askProblem[a.id]}<p class="small s-failed" role="alert">{askProblem[a.id]}</p>{/if}
+          {#if p.canControl && (a.open || a.state === 'read')}
+            <footer class="actions end">
+              {#if a.open}
+                <button class="btn quiet sm" disabled={askBusy === a.id} onclick={() => markAsk(a, 'read')} title="Nothing is sent: {lead} keeps to its default">Mark read</button>
+                <button class="btn primary sm" onclick={() => answer(a)}>Answer</button>
+              {:else}
+                <button class="btn quiet sm" disabled={askBusy === a.id} onclick={() => markAsk(a, 'reopen')}>Reopen</button>
+              {/if}
+            </footer>
+          {/if}
         </article>
       {:else}
-        <p class="dim">No questions. When {lead} is unsure about a decision it can ask here, and it carries on with a stated default meanwhile.</p>
+        {#if doneAsks.length}
+          <p class="dim">Nothing waits on you here. {doneAsks.length} finished question{doneAsks.length === 1 ? '' : 's'}.</p>
+        {:else}
+          <p class="dim">No questions. When {lead} is unsure about a decision it can ask here, and it carries on with a stated default meanwhile.</p>
+        {/if}
       {/each}
     </section>
 

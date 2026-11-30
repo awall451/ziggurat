@@ -460,6 +460,7 @@ export function threads(project) {
   }
 
   // Questions from the lead.
+  const marks = askMarks(project);
   const asks = [];
   for (const n of outNames) {
     if (!n.endsWith('.md')) continue;
@@ -468,6 +469,11 @@ export function threads(project) {
     const parsed = parseHeaderFile(path.join(out, n));
     if (!parsed) continue;
     const answers = messages.filter((m) => m.inReplyTo === id).map((m) => m.id);
+    // The lead went with its default (kit 0.36), or the owner marked it read here.
+    const d = parseHeaderFile(path.join(out, `${id}.decided.md`), 4000);
+    const decided = d && Number.isFinite(Date.parse(d.fields.decided || '')) ? { at: d.fields.decided, text: d.body.trim().slice(0, 2000) } : null;
+    const read = marks[id] || null;
+    const state = answers.length ? 'answered' : decided ? 'decided' : read ? 'read' : 'waiting';
     asks.push({
       id,
       slug: id.replace(/^[0-9TZ]+-a-/, ''),
@@ -475,13 +481,57 @@ export function threads(project) {
       default: parsed.fields.default || '',
       text: parsed.body,
       answers,
-      open: answers.length === 0
+      decided,
+      read,
+      state,
+      open: state === 'waiting'
     });
   }
 
   messages.sort((a, b) => (a.id < b.id ? 1 : -1));
   asks.sort((a, b) => (a.id < b.id ? 1 : -1));
   return { messages, asks, openAsks: asks.filter((a) => a.open).length, openMessages: messages.filter((m) => m.open).length };
+}
+
+const askMarksFile = (project) => path.join(dirFor(project), 'ask-marks.json');
+
+/** The owner's "Mark read" on the lead's questions: {askId: {at, by}}. */
+function askMarks(project) {
+  const o = readJson(askMarksFile(project));
+  const out = {};
+  for (const [id, m] of Object.entries(o && typeof o === 'object' ? o : {})) {
+    if (ASK_ID.test(id) && m && Number.isFinite(Date.parse(m.at || ''))) out[id] = { at: m.at, by: String(m.by || '').slice(0, 80) };
+  }
+  return out;
+}
+
+function writeAskMarks(project, marks) {
+  const f = askMarksFile(project);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(marks));
+  fs.renameSync(tmp, f);
+}
+
+/** The owner sets a question aside (nothing is sent to the lead; it keeps its default). */
+export function markAskRead(project, id, user) {
+  if (!ASK_ID.test(id || '')) throw new Error('Bad question id');
+  if (!fs.existsSync(path.join(outboxDir(project), `${id}.md`))) throw new Error('No such question');
+  const marks = askMarks(project);
+  marks[id] = { at: new Date().toISOString(), by: String(user?.name || 'owner').slice(0, 80) };
+  writeAskMarks(project, marks);
+  return marks[id];
+}
+
+/** Take the owner's mark back: the question waits on them again. */
+export function unmarkAsk(project, id) {
+  if (!ASK_ID.test(id || '')) throw new Error('Bad question id');
+  const marks = askMarks(project);
+  if (marks[id]) {
+    delete marks[id];
+    writeAskMarks(project, marks);
+  }
+  return { ok: true };
 }
 
 /** Count of the lead's questions without an answer (for badges). */
