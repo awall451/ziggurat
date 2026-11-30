@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { _test, kitAtLeast, stallOf } from '../src/lib/server/live.js';
 import { idleText, waitingParts, stallText, pillState } from '../src/lib/format.js';
 
@@ -15,11 +18,26 @@ describe('what waits for the owner', () => {
 
   it('the status script counts them without sudo', () => {
     const script = _test.statusScript({ slug: 's', kit: { state: '/var/lib/agent-kit', leadUnit: 'agent-kit-lead', bare: '/b', workspace: '/w', agentHome: '/home/agent' } });
-    expect(script).toMatch(/held=\$\(grep -l '"status": \*"held"'/);
+    expect(script).toMatch(/grep -l '"status": \*"held"'/);
     expect(script).toMatch(/packages\/\.owner\/\$r/);
     expect(script).toMatch(/held:\$held, pkgwait:\$pkgwait/);
     // It is still a script bash can read.
     execFileSync('bash', ['-n'], { input: script });
+  });
+
+  it('does not count a held change the owner approved (the gate is judging it again)', () => {
+    const script = _test.statusScript({ slug: 's', kit: { state: '/var/lib/agent-kit', leadUnit: 'agent-kit-lead', bare: '/b', workspace: '/w', agentHome: '/home/agent' } });
+    const block = script.slice(script.indexOf('held=0'), script.indexOf('pkgwait=0'));
+    const st = fs.mkdtempSync(path.join(os.tmpdir(), 'zc-held-'));
+    fs.mkdirSync(path.join(st, 'gate', 'results'), { recursive: true });
+    fs.mkdirSync(path.join(st, 'gate', 'approved'), { recursive: true });
+    const res = (name, sha, status) => fs.writeFileSync(path.join(st, 'gate', 'results', `${name}.json`), JSON.stringify({ topic: name, sha, status }, null, 2));
+    res('a', 'a'.repeat(40), 'held');
+    res('b', 'b'.repeat(40), 'held');
+    res('c', 'c'.repeat(40), 'merged');
+    fs.writeFileSync(path.join(st, 'gate', 'approved', 'b'.repeat(40)), '2026-01-01T10:00:00+00:00');
+    const out = execFileSync('bash', ['-c', `STATE=${st}\n${block}\necho $held`]).toString().trim();
+    expect(out).toBe('1');
   });
 
   it('is said in words, and the Inbox tab counts what it holds', () => {
