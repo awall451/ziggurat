@@ -317,7 +317,7 @@ About 38% cheaper per goal, with the independent reviewer and QA still on. Two r
 | [`examples/ps1-cpp/`](examples/ps1-cpp) | A PlayStation 1 game in C++20: charter, gate checks (host tests, console build, emulator playthrough, disc image), toolchain recipe, team |
 | [`themes/`](themes) | Display names for the roles. Behaviour never changes with a theme |
 | [`tools/render-team.py`](tools/render-team.py) | Renders a team folder for a theme |
-| [`workstation/`](workstation) | A brief for every finished cycle, with a spoken version |
+| [`workstation/`](workstation) | A brief for every finished cycle, with a spoken version; an MCP server so your own Claude session can read the console |
 | [`docs/`](docs) | [Architecture](docs/architecture.md) · [Getting started](docs/getting-started.md) · [Lessons](docs/lessons.md) · [Results](docs/results.md) · [Roadmap](docs/roadmap.md) |
 
 A project is described by one folder, the **team bundle**: `CHARTER.md` (the goal and the boundaries), `GATE-CONTRACT.md`, `gate-checks`, the lead's prompt and `agents/*.md`. The examples are bundles; a template is a bundle with a slot for your goal. On the console's New project page you write the goal, drop in your plan and pick a template, or import a draft a planning talk with Claude produced.

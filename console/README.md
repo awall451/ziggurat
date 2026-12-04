@@ -185,6 +185,49 @@ The same through the API (JSON bodies, `Content-Type: application/json`):
 Requests that change something need an `Origin` header that matches the console's address (browsers add
 it; with curl pass `-H "Origin: http://127.0.0.1:8440"`).
 
+### Reading from a Claude session (the MCP path)
+
+`/api/mcp/...` is for [`workstation/ziggurat-mcp`](../workstation/ziggurat-mcp), an MCP server that lets
+your own Claude Code session read the console while you talk a team's state over with it, and send the
+answers you agree on to the team's inbox. This path is off until the console has a token:
+
+```sh
+# on the console's machine, as the user the console runs as
+(umask 077; openssl rand -hex 32 > <config folder>/mcp-token)
+```
+
+Put the same token in `~/.config/ziggurat/mcp-token` (mode 600) on the workstation, set `CONSOLE_URL` in
+`~/.config/ziggurat/config.env`, then `npm ci` in `workstation/ziggurat-mcp` and
+`claude mcp add --scope user ziggurat -- node <repo>/workstation/ziggurat-mcp/server.js`.
+
+| | |
+|---|---|
+| `GET /api/mcp/teams` | every team: state, kit version, last cycle, what waits on you |
+| `GET /api/mcp/teams/<id>/waiting` | open escalations, the lead's questions, your messages and the replies (`?all=1`: the settled ones too) |
+| `GET /api/mcp/teams/<id>/notes` | the index of the team's notes; `?path=` one file, or `state`, `journal`, `escalations` |
+| `GET /api/mcp/teams/<id>/cycles` | the last cycles with cost and summary, weekly figures (`?limit=`, `?chats=1`) |
+| `GET /api/mcp/teams/<id>/planning` | planning requests, the lead's proposals with your decisions, scheduled jobs |
+| `POST /api/mcp/teams/<id>/refresh` | copy the team's data from its VM now |
+| `POST /api/mcp/teams/<id>/messages` | a message to the lead `{tier, text, inReplyTo, attachments}`; `inReplyTo` answers a question of the lead |
+| `POST /api/mcp/teams/<id>/escalations/<key>` | `{action: "answer", text}`, `{action: "dismiss"}` or `{action: "reopen"}`, as on the Inbox page |
+| `POST /api/mcp/teams/<id>/attachments?name=` | one file for a message or a planning request (the body is the file); returns its token |
+| `POST /api/mcp/teams/<id>/planning-drafts` | keep a planning request for you to start: `{focus, maxProposals, at, attachments}` |
+| `DELETE /api/mcp/teams/<id>/planning-drafts/<draft>` | remove one |
+
+The first six read. `messages` and `escalations` put something in the team's inbox in your name, where the
+lead reads it in its next cycle; in Claude Code the two sending tools (`send_message`, `answer_escalation`)
+are not marked read-only, so it asks you before each call and shows the text.
+
+A planning draft is how a talk about what a team should do next ends: Claude stores the request you agreed
+on (the text, files such as a review, a cap on proposals, a suggested time) and it appears on the team's
+Planning tab under "Prepared for you", with a number on the tab. Nothing is sent to the VM. **Open in the
+form** fills the planning form; you read it, change what you like, and start the planning cycle with the
+form's own buttons, now or later. Starting it removes the draft. Up to 10 are kept per team. Nothing on this path starts, resumes or
+schedules a run: no cycle, job, planning cycle, chat turn, focus or schedule. It needs
+`Authorization: Bearer <token>` instead of an `Origin`. The token opens this path only: the pages and the
+rest of the API do not take it. Without a `mcp-token` file (a regular file that only its owner can read, 32
+characters or more) the path answers 404. `CONSOLE_MCP_TOKEN_FILE` names another place for the file.
+
 ### Deploy targets (off by default)
 
 A target is a Proxmox host where `sandbox/proxmox` has already set up the isolated bridge and the gateway.
@@ -317,6 +360,11 @@ change the project list and read everything the agents read. Keep it on a privat
 
 For a login, put an auth proxy in front and set `CONSOLE_USER_HEADER` to the header it adds with the user's
 name; requests without it are then refused, and the audit log records that name.
+
+The MCP path (`/api/mcp/...`, above) is the one exception: it is decided by its own token, not by the proxy
+header, because a program cannot sign in through a browser. Keep the token file private, and let the proxy
+pass that path through (or let the workstation reach the console's port directly). Audit rows of anything
+done through it carry `"via": "mcp"`.
 
 ## Develop
 

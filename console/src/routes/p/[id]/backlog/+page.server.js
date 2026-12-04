@@ -4,6 +4,7 @@ import { list, syncBacklog, kitHasBacklog } from '$lib/server/backlog.js';
 import { noteScheduledStart } from '$lib/server/feedback.js';
 import { peekStatus, kitAtLeast } from '$lib/server/live.js';
 import { getSettings } from '$lib/server/schedule.js';
+import { listPlanDrafts } from '$lib/server/plandrafts.js';
 
 export async function load({ params, parent }) {
   const project = getProject(params.id);
@@ -22,6 +23,8 @@ export async function load({ params, parent }) {
   const mins = backlog.plans.map((x) => x.minutes).filter((m) => Number.isFinite(m)).sort((a, b) => a - b);
   return {
     backlog,
+    // Requests prepared for the owner (through the MCP path): opened in the form, started by the owner.
+    drafts: listPlanDrafts(project),
     planMinutes: mins.length ? Math.max(1, mins[Math.floor(mins.length / 2)]) : 5,
     ready,
     kitVersion: status?.kitVersion || null,

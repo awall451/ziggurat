@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { userFor } from '$lib/server/user.js';
+import { userFor, isMcpPath, mcpUser } from '$lib/server/user.js';
 import { startScheduler } from '$lib/server/pull.js';
 import { recover as recoverDeploys } from '$lib/server/deploy.js';
 
@@ -28,12 +28,22 @@ const CSP = [
 ].join('; ');
 
 export async function handle({ event, resolve }) {
-  const user = userFor(event.request);
-  if (!user) error(401, 'Not signed in');
+  // The MCP path has its own door: a token, not the proxy header, and no
+  // Origin (its caller is a program, not a page). See user.js.
+  const mcp = isMcpPath(event.url.pathname);
+  let user;
+  if (mcp) {
+    user = mcpUser(event.request);
+    if (user?.off) error(404, 'Not found');
+    if (!user) error(401, 'Bad or missing token');
+  } else {
+    user = userFor(event.request);
+    if (!user) error(401, 'Not signed in');
+  }
   event.locals.user = user;
 
   const method = event.request.method;
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+  if (!mcp && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
     // A page on another site must not be able to fire actions through the
     // owner's browser, so anything that changes state needs a matching Origin.
     // The browser sets Host to the address the request is really sent to, so

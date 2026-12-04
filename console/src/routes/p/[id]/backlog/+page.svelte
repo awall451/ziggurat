@@ -69,6 +69,36 @@
   }
   let planAt = $state('');
   let planLater = $state(false); // the "Later…" pop-over of the planning form
+  // Planning requests prepared for the owner (written with Claude, kept on the
+  // console): one is opened in the form above, then started with its buttons.
+  const drafts = $derived(data.drafts || []);
+  let fromDraft = $state(null); // the prepared request the form was filled from
+  const pad2 = (n) => String(n).padStart(2, '0');
+  /** Epoch seconds as the value of a datetime-local input, in the owner's time zone. */
+  function localOf(epoch) {
+    const c = wallClock(data.timezone, epoch * 1000);
+    return `${c.y}-${pad2(c.m)}-${pad2(c.d)}T${pad2(c.H)}:${pad2(c.M)}`;
+  }
+  async function openDraft(d) {
+    const out = await post({ action: 'draft-open', id: d.id }, `open-${d.id}`);
+    if (!out) return;
+    focus = out.focus || '';
+    maxProposals = out.maxProposals ?? '';
+    files = out.files || [];
+    planAt = out.at ? localOf(out.at) : '';
+    fromDraft = d.id;
+    flash = {
+      ok: !out.missing,
+      text:
+        'The prepared request is in the form. Read it, change what you like, then start it.' +
+        (out.at ? ' Its suggested time is under "Later…".' : '') +
+        (out.missing ? ` ${out.missing} of its files could not be read and was left out.` : '')
+    };
+  }
+  async function deleteDraft(d) {
+    const out = await post({ action: 'draft-delete', id: d.id }, `del-${d.id}`);
+    if (out && fromDraft === d.id) fromDraft = null;
+  }
   let chatText = $state('');
   let atFor = $state(null); // pid whose time picker is open
   let atValue = $state('');
@@ -158,12 +188,13 @@
       at = epochOf(planAt);
       if (!at) return (flash = { ok: false, text: 'Pick a date and time that exists in your time zone' });
     }
-    post({ action: 'plan', focus, at, maxProposals, attachments: files.map((f) => f.token) }, 'plan').then((out) => {
+    post({ action: 'plan', focus, at, maxProposals, attachments: files.map((f) => f.token), draft: fromDraft }, 'plan').then((out) => {
       if (out) {
         focus = '';
         files = [];
         planAt = '';
         planLater = false;
+        fromDraft = null;
       }
     });
   }
@@ -189,12 +220,13 @@
   }
   function placed(epoch, skip = null, opts = {}) {
     if (placing?.pid) return runAt(placing.pid, epoch, skip, !!opts.noBrake || !!noLimit[placing.pid]);
-    post({ action: 'plan', focus, at: epoch, skip, maxProposals, attachments: files.map((f) => f.token) }, 'plan').then((out) => {
+    post({ action: 'plan', focus, at: epoch, skip, maxProposals, attachments: files.map((f) => f.token), draft: fromDraft }, 'plan').then((out) => {
       if (out) {
         focus = '';
         files = [];
         placing = null;
         planLater = false;
+        fromDraft = null;
       }
     });
   }
@@ -219,7 +251,40 @@
 <svelte:head><title>Planning · {p.name}</title></svelte:head>
 <svelte:window onscroll={fitChat} onresize={fitChat} />
 
+{#snippet prepared()}
+  {#if drafts.length}
+    <section class="panel block prepared">
+      <h2>Prepared for you</h2>
+      <p class="small dim">
+        Planning requests you wrote with Claude. They are kept here: nothing was sent to the team and nothing has started. Open one in the form, read it, then
+        start it yourself.
+      </p>
+      {#each drafts as d (d.id)}
+        <article class="well draft" class:on={fromDraft === d.id}>
+          <header class="actions small">
+            <span class="dim">{d.via === 'mcp' ? 'Through Claude' : d.by} · {ago(d.createdAt, p.now)}</span>
+            {#if d.maxProposals}<span class="chip">at most {d.maxProposals} proposals</span>{/if}
+            {#if d.at}<span class="chip">suggested for {whenText(d.at)}</span>{/if}
+            {#if d.files.length}<span class="chip">{d.files.length} {d.files.length > 1 ? 'files' : 'file'}</span>{/if}
+            {#if fromDraft === d.id}<span class="chip in">in the form</span>{/if}
+            <span class="spacer"></span>
+            <button class="btn quiet sm" disabled={!!busy} onclick={() => deleteDraft(d)}>Delete</button>
+            <button class="btn primary sm" disabled={!!busy || !data.ready} onclick={() => openDraft(d)}>Open in the form</button>
+          </header>
+          {#if d.focus}<p class="drafttext">{d.focus}</p>{:else}<p class="small dim">No text: the lead plans from the files.</p>{/if}
+          {#if d.files.length}
+            <ul class="files">
+              {#each d.files as f (f.name)}<li class="well"><span class="mono small">{f.name}</span><span class="dim small">{kb(f.size)}</span></li>{/each}
+            </ul>
+          {/if}
+        </article>
+      {/each}
+    </section>
+  {/if}
+{/snippet}
+
 {#if !data.ready}
+  {#if flash}<div class="flash small" class:bad={!flash.ok}>{flash.text}</div>{/if}
   <section class="panel block">
     <h2>Planning</h2>
     {#if data.kitVersion}
@@ -228,6 +293,7 @@
       <p class="dim">The VM is not reachable right now.</p>
     {/if}
   </section>
+  {@render prepared()}
 {:else}
   {#if flash}<div class="flash small" class:bad={!flash.ok}>{flash.text}</div>{/if}
 
@@ -236,6 +302,12 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <section class="panel block ask" class:dragging ondragover={(e) => (e.preventDefault(), (dragging = true))} ondragleave={() => (dragging = false)} ondrop={drop}>
     <h2>Find what to do next</h2>
+    {#if fromDraft}
+      <p class="small fromdraft">
+        Filled from a prepared request. It is removed from the list when you start this one.
+        <button class="btn quiet sm" onclick={() => (fromDraft = null)}>Keep it in the list</button>
+      </p>
+    {/if}
     <p class="small dim">
       One planning cycle: {lead} reads its notes and the code, writes <b>no code</b>, and proposes jobs of at most 90 minutes each, with an estimate of time
       and cost. The team's normal cycles carry on as before. Not while a cycle runs.
@@ -290,6 +362,7 @@
       </div>
     {/each}
   </section>
+  {@render prepared()}
 
   {#if !plans.length}
     <p class="dim">No planning cycles yet.</p>
@@ -430,6 +503,43 @@
 {/if}
 
 <style>
+  .draft {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border-left: 3px solid transparent;
+  }
+  .draft.on {
+    border-left-color: var(--accent);
+  }
+  .drafttext {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 9.5em;
+    overflow: auto;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .chip {
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip.in {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .fromdraft {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent);
+  }
   .nolimit {
     display: inline-flex;
     align-items: center;

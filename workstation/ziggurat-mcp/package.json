@@ -1,0 +1,17 @@
+{
+  "name": "ziggurat-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for the owner's Claude session: reads the Ziggurat console through its /api/mcp path",
+  "type": "module",
+  "bin": { "ziggurat-mcp": "server.js" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^4.6.6"
+  }
+}

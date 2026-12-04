@@ -8,6 +8,7 @@ import { openAskCount } from './feedback.js';
 import { openCount as openIssueCount } from './issues.js';
 import { publishView, PUBLISH_KIT } from './publish.js';
 import { chatUnread } from './backlog.js';
+import { planDraftCount } from './plandrafts.js';
 import { avatarUrl } from './avatar.js';
 import { unread as talkUnread, kitHasTalk } from './talk.js';
 import { parseScheduleText, nextStart } from '../schedule.js';
@@ -83,6 +84,8 @@ export async function projectView(project, { wait = 3500 } = {}) {
       held: status.heldChanges || 0,
       // Answers of the lead in the Backlog chat that the owner has not opened.
       chat: chatUnread(project, status),
+      // Planning requests prepared through the MCP path, for the owner to open and start.
+      planDrafts: planDraftCount(project),
       // Answers of the lead in the Chat tab's conversations that the owner has not opened (kit 0.33).
       talk: talkUnread(project, status),
       // Publishing that the console could not get to work by itself.
