@@ -9,6 +9,8 @@ export function audit(user, project, action, args = {}, result = {}) {
   const row = {
     at: new Date().toISOString(),
     user: user?.name || 'unknown',
+    // Set for what came in through the MCP path, so it is told apart from the owner's own clicks.
+    ...(user?.via === 'mcp' ? { via: 'mcp' } : {}),
     project,
     action,
     args,

@@ -85,3 +85,4 @@ To update a VM that already runs the kit: copy `kit/vm` in, `sudo bash vm/instal
   ```
 
   It only writes briefs that do not exist yet, about 20 minutes after a cycle ends (once the gate has judged its work).
+- Optional: `workstation/ziggurat-mcp` is an MCP server for your own Claude Code session. With it you can ask Claude what waits on you, read a team's notes, cycles and proposals together, and talk over what to do next. It only reads, through the console; it cannot start anything on a team. Setup: [console/README.md](../console/README.md), "Reading from a Claude session".

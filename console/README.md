@@ -185,6 +185,35 @@ The same through the API (JSON bodies, `Content-Type: application/json`):
 Requests that change something need an `Origin` header that matches the console's address (browsers add
 it; with curl pass `-H "Origin: http://127.0.0.1:8440"`).
 
+### Reading from a Claude session (the MCP path)
+
+`/api/mcp/...` is for [`workstation/ziggurat-mcp`](../workstation/ziggurat-mcp), an MCP server that lets
+your own Claude Code session read the console while you talk a team's state over with it. This path is off
+until the console has a token:
+
+```sh
+# on the console's machine, as the user the console runs as
+(umask 077; openssl rand -hex 32 > <config folder>/mcp-token)
+```
+
+Put the same token in `~/.config/ziggurat/mcp-token` (mode 600) on the workstation, set `CONSOLE_URL` in
+`~/.config/ziggurat/config.env`, then `npm ci` in `workstation/ziggurat-mcp` and
+`claude mcp add --scope user ziggurat -- node <repo>/workstation/ziggurat-mcp/server.js`.
+
+| | |
+|---|---|
+| `GET /api/mcp/teams` | every team: state, kit version, last cycle, what waits on you |
+| `GET /api/mcp/teams/<id>/waiting` | open escalations, the lead's questions, your messages and the replies (`?all=1`: the settled ones too) |
+| `GET /api/mcp/teams/<id>/notes` | the index of the team's notes; `?path=` one file, or `state`, `journal`, `escalations` |
+| `GET /api/mcp/teams/<id>/cycles` | the last cycles with cost and summary, weekly figures (`?limit=`, `?chats=1`) |
+| `GET /api/mcp/teams/<id>/planning` | planning requests, the lead's proposals with your decisions, scheduled jobs |
+| `POST /api/mcp/teams/<id>/refresh` | copy the team's data from its VM now |
+
+Everything on this path reads. Nothing here sends anything to a team or starts a run, and it needs
+`Authorization: Bearer <token>` instead of an `Origin`. The token opens this path only: the pages and the
+rest of the API do not take it. Without a `mcp-token` file (a regular file that only its owner can read, 32
+characters or more) the path answers 404. `CONSOLE_MCP_TOKEN_FILE` names another place for the file.
+
 ### Deploy targets (off by default)
 
 A target is a Proxmox host where `sandbox/proxmox` has already set up the isolated bridge and the gateway.
@@ -317,6 +346,11 @@ change the project list and read everything the agents read. Keep it on a privat
 
 For a login, put an auth proxy in front and set `CONSOLE_USER_HEADER` to the header it adds with the user's
 name; requests without it are then refused, and the audit log records that name.
+
+The MCP path (`/api/mcp/...`, above) is the one exception: it is decided by its own token, not by the proxy
+header, because a program cannot sign in through a browser. Keep the token file private, and let the proxy
+pass that path through (or let the workstation reach the console's port directly). Audit rows of anything
+done through it carry `"via": "mcp"`.
 
 ## Develop
 

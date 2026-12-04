@@ -63,6 +63,16 @@ console compares each file's sha256 with the newest build before the cycle and s
 ones; teams and the kit do nothing for this. An issue's `--shot` names one of these files as
 `shots/<sha>/<file>.png`.
 
+### The owner's own Claude session (MCP)
+
+The same pulled data can be read from the owner's Claude Code session, to talk a team's state over before
+deciding anything. `workstation/ziggurat-mcp` (an MCP server, run by Claude Code on the workstation) calls
+the console's `/api/mcp/...` path with a token; the console answers from what it already holds: the teams
+and what waits on the owner, a team's notes, its cycles and cost, its planning requests and proposals. It
+never talks to a VM itself, and this path only reads: it sends nothing to a team and starts no run. What
+a team wrote is handed over marked as written by the team, to be read as data. Setup and the routes:
+[console/README.md](../console/README.md), "Reading from a Claude session".
+
 ## Publishing to a remote repository
 
 A project can have a remote git repository (GitHub, Gitea, GitLab: anything that takes a per-repository deploy
