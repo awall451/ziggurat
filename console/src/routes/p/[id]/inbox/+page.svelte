@@ -182,6 +182,35 @@
     }
   }
 
+  // A focus paused while the team is blocked on the owner (kit 0.37). The team sees
+  // a message, a held change decided or a package decided, and nothing the owner
+  // did elsewhere: so the pause waits here, with a way to say so and carry on.
+  const blocked = $derived(p.status.focus?.on?.blocked || null);
+  let focusText = $state('');
+  let focusBusy = $state(false);
+  let focusProblem = $state('');
+  async function focusOn(withMessage) {
+    if (focusBusy || (withMessage && !focusText.trim())) return;
+    focusBusy = true;
+    focusProblem = '';
+    try {
+      if (withMessage) {
+        const out = await post('send', { tier: 'note', text: focusText, attachments: [], inReplyTo: null });
+        // Not delivered: the cycle would start without it, so the focus stays paused.
+        if (!out.delivered) throw new Error(`Saved, but not delivered yet: ${out.error || 'the VM did not accept it'}. The focus stays paused. Use Retry on the message, then carry on.`);
+        focusText = '';
+      }
+      const res = await fetch('/api/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'resume', project: p.id }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`${withMessage ? 'Sent, but the focus did not carry on' : 'The focus did not carry on'}: ${out.message || `the VM refused (${res.status})`}.`);
+    } catch (e) {
+      focusProblem = e.message;
+    } finally {
+      await invalidateAll();
+      focusBusy = false;
+    }
+  }
+
   async function post(path, body) {
     const res = await fetch(`${base}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
@@ -452,6 +481,26 @@
   </div>
 
   <aside class="side">
+    {#if blocked}
+      <section class="block" id="focus">
+        <h2>Focus paused, waiting on you</h2>
+        <article class="panel esc">
+          <h3>{blocked.reason || 'The team is blocked on you'}</h3>
+          <p class="dim small">
+            Paused {when(new Date(blocked.since * 1000).toISOString())}: no focus cycle starts meanwhile. {lead} said the team can do nothing more without you, or two cycles in a row changed only its notes.
+            The team sees a message, a decision on a held change or on a package request, and nothing you did elsewhere: say so here and the focus carries on.
+          </p>
+          {#if focusProblem}<p class="s-failed small" role="alert">{focusProblem}</p>{/if}
+          {#if p.canControl}
+            <textarea class="field" rows="3" placeholder="Tell {lead} what you did or decided" bind:value={focusText}></textarea>
+            <div class="actions end">
+              <button class="btn quiet sm" disabled={focusBusy} onclick={() => focusOn(false)} title="The next cycle starts at once, with nothing sent">Carry on without a message</button>
+              <button class="btn primary sm" disabled={focusBusy || !focusText.trim()} onclick={() => focusOn(true)} title="{lead} reads it at the start of the next cycle, which starts at once">Send and carry on</button>
+            </div>
+          {/if}
+        </article>
+      </section>
+    {/if}
     {#if data.publishing}
       <section class="block">
         <h2>Publishing</h2>

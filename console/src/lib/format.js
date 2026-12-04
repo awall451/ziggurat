@@ -85,6 +85,8 @@ export function stallText(st, now = Date.now()) {
 export const pillState = (status) => (status?.state === 'running' && status?.stalled ? 'stalled' : status?.state === 'checking' ? 'idle' : status?.state);
 
 const WAITING = [
+  // A focus paused while the team is blocked on the owner (kit 0.37): one per project, said without a number.
+  ['focus', 'focus paused, waiting on you', 'focus paused, waiting on you', true],
   ['asks', 'question', 'questions'],
   ['escalations', 'escalation', 'escalations'],
   ['packages', 'package request', 'package requests'],
@@ -98,7 +100,8 @@ const WAITING = [
 
 /**
  * What waits for the owner on a project (`waiting` of the project view):
- * {total, inbox, text}. `inbox` is what the Inbox tab holds: the lead's
+ * {total, inbox, text}. `inbox` is what the Inbox tab holds: a focus paused
+ * while the team is blocked on the owner, the lead's
  * questions, package requests, held changes to the checks and publishing that
  * does not work. `backlog`: answers
  * of the lead in the Backlog chat that the owner has not opened, and planning
@@ -109,7 +112,7 @@ export function waitingParts(waiting) {
   const w = waiting || {};
   const n = (k) => (Number.isFinite(w[k]) && w[k] > 0 ? w[k] : 0);
   const parts = WAITING.filter(([k]) => n(k)).map(([k, one, many, plain]) => (plain ? one : `${n(k)} ${n(k) > 1 ? many : one}`));
-  return { total: WAITING.reduce((t, [k]) => t + n(k), 0), inbox: n('asks') + n('packages') + n('held') + n('publishing'), backlog: n('chat') + n('planDrafts'), chat: n('talk'), text: parts.join(' · ') || 'Nothing' };
+  return { total: WAITING.reduce((t, [k]) => t + n(k), 0), inbox: n('focus') + n('asks') + n('packages') + n('held') + n('publishing'), backlog: n('chat') + n('planDrafts'), chat: n('talk'), text: parts.join(' · ') || 'Nothing' };
 }
 
 /** Why an idle team is idle, in one sentence (see idleWhy in live.js). */

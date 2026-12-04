@@ -203,7 +203,7 @@ Put the same token in `~/.config/ziggurat/mcp-token` (mode 600) on the workstati
 | | |
 |---|---|
 | `GET /api/mcp/teams` | every team: state, kit version, last cycle, what waits on you |
-| `GET /api/mcp/teams/<id>/waiting` | open escalations, the lead's questions, your messages and the replies (`?all=1`: the settled ones too) |
+| `GET /api/mcp/teams/<id>/waiting` | open escalations, the lead's questions, your messages and the replies, and a focus paused while the team is blocked on you (`?all=1`: the settled ones too) |
 | `GET /api/mcp/teams/<id>/notes` | the index of the team's notes; `?path=` one file, or `state`, `journal`, `escalations` |
 | `GET /api/mcp/teams/<id>/cycles` | the last cycles with cost and summary, weekly figures (`?limit=`, `?chats=1`) |
 | `GET /api/mcp/teams/<id>/planning` | planning requests, the lead's proposals with your decisions, scheduled jobs |

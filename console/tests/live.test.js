@@ -46,6 +46,9 @@ describe('what waits for the owner', () => {
     expect(waitingParts({ chat: 1 })).toEqual({ total: 1, inbox: 0, backlog: 1, chat: 0, text: '1 planning chat answer' });
     expect(waitingParts({ talk: 2 })).toEqual({ total: 2, inbox: 0, backlog: 0, chat: 2, text: '2 chat answers' });
     expect(waitingParts({ asks: 1, publishing: 1 })).toEqual({ total: 2, inbox: 2, backlog: 0, chat: 0, text: '1 question · publishing is not working' });
+    // A focus paused while the team is blocked on the owner waits in the Inbox, said first and without a number.
+    expect(waitingParts({ focus: 1, asks: 1 })).toEqual({ total: 2, inbox: 2, backlog: 0, chat: 0, text: 'focus paused, waiting on you · 1 question' });
+    expect(waitingParts({ focus: 0 })).toEqual({ total: 0, inbox: 0, backlog: 0, chat: 0, text: 'Nothing' });
     expect(waitingParts(undefined)).toEqual({ total: 0, inbox: 0, backlog: 0, chat: 0, text: 'Nothing' });
   });
 });
