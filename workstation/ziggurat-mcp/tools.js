@@ -26,7 +26,7 @@ export const TOOLS = [
     name: 'teams',
     title: 'Teams at a glance',
     description:
-      "Every team of the Ziggurat console: its state (running, idle, halted, unreachable), kit version, last cycle, and how many escalations, lead questions, owner messages and issues wait on the owner. Start here to see what needs the owner. `pull` says how old the console's copy of the team's data is. " +
+      "Every team of the Ziggurat console: its state (running, idle, halted, unreachable), kit version, last cycle, and how many escalations, lead questions, owner messages and issues wait on the owner, and whether its focus is paused, waiting on the owner (`focusPaused`). Start here to see what needs the owner. `pull` says how old the console's copy of the team's data is. " +
       DATA,
     input: { hidden: z.boolean().optional().describe('Also list teams hidden on the console') },
     annotations: read,
@@ -36,7 +36,7 @@ export const TOOLS = [
     name: 'waiting',
     title: 'What waits on the owner',
     description:
-      "One team's open escalations (with the `key` that names each), the lead's open questions (with the default the lead falls back on) and the owner's messages with the lead's replies, in full text. `all: true` adds the settled ones. " +
+      "One team's open escalations (with the `key` that names each), the lead's open questions (with the default the lead falls back on) and the owner's messages with the lead's replies, in full text. `focus`: set when the team's focus is paused because the team is blocked on the owner, with the team's reason and how it carries on. `all: true` adds the settled ones. " +
       DATA,
     input: { team, all: z.boolean().optional().describe('Include closed and answered entries') },
     annotations: read,

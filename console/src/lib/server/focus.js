@@ -175,6 +175,8 @@ export async function resumeFocus(user, project) {
   audit(user, project.id, 'focus-resume', {}, { ok, detail: ok ? null : words(res) });
   invalidateStatus(project.id);
   if (!ok) throw fail(502, words(res));
+  // The bar and the Inbox read the last known status: have the new one before answering.
+  await getStatus(project, { fresh: true }).catch(() => null);
   return { ok: true, detail: `${project.name} carries on with its focus: the next cycle starts now.` };
 }
 

@@ -111,12 +111,12 @@
   {#each focusing as focus (focus.id)}
     <div class="focusbar" role="status">
       {#if focus.blocked}
-        <span><b>Focus:</b> <a href="/p/{focus.id}/inbox">{focus.name}</a> is paused, waiting on you: {focus.blocked.reason}. It carries on by itself when you answer or approve.</span>
+        <span><b>Focus:</b> <a href="/p/{focus.id}/inbox#focus">{focus.name}</a> is paused, waiting on you: {focus.blocked.reason}. Answer it in the <a href="/p/{focus.id}/inbox#focus">Inbox</a>, or press Resume when it is done.</span>
       {:else}
         <span><b>Focus:</b> <a href="/p/{focus.id}/topology">{focus.name}</a> runs cycles back to back{focus.until ? ` until ${fwhen(focus.until)}` : focus.cycles ? ` · ${focus.done} of ${focus.cycles} cycles` : ' until you switch it off'} · at most {focus.perDay} a day{focus.hold ? ` · planned jobs first: next the ${focus.hold.kind === 'once' ? 'one-time cycle' : focus.hold.kind === 'plan' ? 'planning cycle' : 'job'} set for ${fwhen(focus.hold.at)}` : ''}</span>
       {/if}
       {#if focusProblem.id === focus.id}<span class="s-failed small">{focusProblem.text}</span>{/if}
-      {#if focus.blocked}<button class="btn quiet sm" onclick={() => stopFocus(focus.id, 'resume')} disabled={!!stopping} title="Carry on now, for something the team cannot see (such as a question you marked read)">Resume</button>{/if}
+      {#if focus.blocked}<button class="btn quiet sm" onclick={() => stopFocus(focus.id, 'resume')} disabled={!!stopping} title="Carry on now: the next cycle starts at once. For something you did where the team cannot see it">Resume</button>{/if}
       <button class="btn quiet sm" onclick={() => stopFocus(focus.id)} disabled={!!stopping} aria-label="Stop the focus on {focus.name}">{stopping === focus.id ? 'Stopping…' : 'Stop'}</button>
     </div>
   {/each}

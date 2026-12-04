@@ -120,7 +120,7 @@ describe('what the MCP path reads', () => {
     const out = await api.teams();
     expect(out.teams.map((t) => t.id)).toEqual(['demo']);
     const t = out.teams[0];
-    expect(t.waiting).toEqual({ escalations: 2, questions: 0, messages: 0, issues: 0, planDrafts: 0 });
+    expect(t.waiting).toEqual({ focusPaused: 0, escalations: 2, questions: 0, messages: 0, issues: 0, planDrafts: 0 });
     expect(t.lastCycle.start).toBe('2026-01-03T10:00:00+00:00');
     expect(t.lastCycle.summary.length).toBeLessThanOrEqual(601);
     expect(typeof t.state).toBe('string');
@@ -138,6 +138,16 @@ describe('what the MCP path reads', () => {
     const all = api.waiting(demo(), { all: true });
     expect(all.escalations).toHaveLength(3);
     expect(all.escalations[2].closed).toEqual({ how: 'resolved' });
+  });
+
+  it('says a focus paused while the team is blocked on the owner', () => {
+    // No status yet (nothing here reaches a machine): no paused focus.
+    expect(api.waiting(demo()).focus).toBeNull();
+    expect(api.focusWaiting(null)).toBeNull();
+    expect(api.focusWaiting({ focus: { on: { since: 1795400000, blocked: null } } })).toBeNull();
+    const f = api.focusWaiting({ focus: { on: { since: 1795400000, blocked: { since: 1795401000, reason: 'waiting for a test on the device' } } } });
+    expect(f).toMatchObject({ pausedSince: new Date(1795401000 * 1000).toISOString(), reason: 'waiting for a test on the device' });
+    expect(f.how).toMatch(/sends the team a message/);
   });
 
   it('gives the notes index and one note', () => {

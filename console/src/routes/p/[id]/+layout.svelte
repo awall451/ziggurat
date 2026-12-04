@@ -133,7 +133,7 @@
     {@const f = p.status.focus.on}
     {#if f.blocked}
       <div class="note s-interrupted">
-        In focus, paused since {fwhen(f.blocked.since)}: carries on when you answer or approve. Waiting on you: {f.blocked.reason}
+        In focus, paused since {fwhen(f.blocked.since)}, waiting on you: {f.blocked.reason}. <a href="/p/{p.id}/inbox#focus">Answer it in the Inbox</a> and it carries on.
       </div>
     {:else}
     <div class="note s-running">
