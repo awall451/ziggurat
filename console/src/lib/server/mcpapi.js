@@ -1,15 +1,24 @@
-// The MCP path (/api/mcp/...): what the owner's own Claude session may read
-// through workstation/ziggurat-mcp. Every function here only reads what the
-// console already holds (the pulled data and its own files), plus the live
-// status of a VM: nothing is written and nothing is started on a team.
-// Text that a team wrote (notes, escalations, replies) is passed on as data.
+// The MCP path (/api/mcp/...): what the owner's own Claude session may do
+// through workstation/ziggurat-mcp.
+//
+// Reading: only what the console already holds (the pulled data and its own
+// files), plus the live status of a VM. Text that a team wrote (notes,
+// escalations, replies) is passed on as data.
+//
+// Preparing: an owner message, an answer to a lead question, an answer to or
+// a dismissal of an escalation. These reach the team's inbox, where the lead
+// reads them in its next cycle (a priority or urgent one, in the cycle that is
+// running). None of them starts a run. Starting anything (a cycle, a job, a
+// planning cycle, a chat turn, a focus, a schedule) is not on this path: do
+// not import those functions here.
 import { listProjects, getProject } from './config.js';
 import { statusSoon } from './view.js';
 import { peekStatus, invalidateStatus } from './live.js';
 import { pullInfo, refresh } from './pull.js';
 import { summary, readCycles, typicalCycle, notes, noteFile, isChat } from './aggregate.js';
-import { escalationList } from './escalations.js';
-import { threads } from './feedback.js';
+import { escalationList, ownerActs } from './escalations.js';
+import { threads, send, saveDraftAttachment, TIERS } from './feedback.js';
+import { audit } from './audit.js';
 import { openCount as openIssueCount } from './issues.js';
 import { readMetrics, weekly } from './metrics.js';
 import { list as backlogList, jobsFor } from './backlog.js';
@@ -223,6 +232,52 @@ export async function pullNow(project) {
   invalidateStatus(project.id);
   await refresh(project);
   return pullInfo(project.id);
+}
+
+// ---- preparing (reaches a team's inbox; starts nothing) ----
+
+const bad = (e) => (e?.status ? e : fail(400, e?.message || 'Refused'));
+
+/**
+ * An owner message to the lead: {tier, text, inReplyTo?, attachments?}.
+ * `inReplyTo` is the id of a question the lead asked: the message answers it.
+ * The message is kept even when the VM cannot be reached: `delivered` says so.
+ */
+export async function sendMessage(project, user, input = {}) {
+  const tier = input.tier == null || input.tier === '' ? 'note' : String(input.tier);
+  if (!TIERS.includes(tier)) throw fail(400, `tier is one of: ${TIERS.join(', ')}`);
+  const text = String(input.text || '').trim();
+  if (!text) throw fail(400, 'Write the message first');
+  const inReplyTo = input.inReplyTo ? String(input.inReplyTo) : null;
+  if (inReplyTo && !threads(project).asks.some((a) => a.id === inReplyTo)) throw fail(400, 'No such question from the lead');
+  const attachments = Array.isArray(input.attachments) ? input.attachments.map(String) : [];
+  let meta;
+  try {
+    meta = await send(project, user, { tier, text, attachments, inReplyTo });
+  } catch (e) {
+    throw bad(e);
+  }
+  audit(user, project.id, 'message-send', { id: meta.id, tier: meta.tier, inReplyTo: meta.inReplyTo }, { ok: meta.delivered, detail: meta.error });
+  return { id: meta.id, tier: meta.tier, inReplyTo: meta.inReplyTo || null, delivered: !!meta.delivered, error: meta.error || null };
+}
+
+/** Answer, dismiss or reopen an escalation: {action, text}. The same as on the Inbox page. */
+export async function escalation(project, user, key, input = {}) {
+  try {
+    const out = await ownerActs(project, user, { action: input.action, key, text: input.text });
+    return { ...out, key, action: String(input.action) };
+  } catch (e) {
+    throw bad(e);
+  }
+}
+
+/** A file for a message that is being written: returns the token to name it by (kept for a day). */
+export function attach(project, name, data) {
+  try {
+    return saveDraftAttachment(project, name || 'file', data);
+  } catch (e) {
+    throw bad(e);
+  }
 }
 
 export const _test = { cycleRow };

@@ -188,8 +188,8 @@ it; with curl pass `-H "Origin: http://127.0.0.1:8440"`).
 ### Reading from a Claude session (the MCP path)
 
 `/api/mcp/...` is for [`workstation/ziggurat-mcp`](../workstation/ziggurat-mcp), an MCP server that lets
-your own Claude Code session read the console while you talk a team's state over with it. This path is off
-until the console has a token:
+your own Claude Code session read the console while you talk a team's state over with it, and send the
+answers you agree on to the team's inbox. This path is off until the console has a token:
 
 ```sh
 # on the console's machine, as the user the console runs as
@@ -208,8 +208,14 @@ Put the same token in `~/.config/ziggurat/mcp-token` (mode 600) on the workstati
 | `GET /api/mcp/teams/<id>/cycles` | the last cycles with cost and summary, weekly figures (`?limit=`, `?chats=1`) |
 | `GET /api/mcp/teams/<id>/planning` | planning requests, the lead's proposals with your decisions, scheduled jobs |
 | `POST /api/mcp/teams/<id>/refresh` | copy the team's data from its VM now |
+| `POST /api/mcp/teams/<id>/messages` | a message to the lead `{tier, text, inReplyTo, attachments}`; `inReplyTo` answers a question of the lead |
+| `POST /api/mcp/teams/<id>/escalations/<key>` | `{action: "answer", text}`, `{action: "dismiss"}` or `{action: "reopen"}`, as on the Inbox page |
+| `POST /api/mcp/teams/<id>/attachments?name=` | one file for a message (the body is the file); returns its token |
 
-Everything on this path reads. Nothing here sends anything to a team or starts a run, and it needs
+The first six read. The last three put something in the team's inbox in your name, where the lead reads it
+in its next cycle; in Claude Code the two sending tools (`send_message`, `answer_escalation`) are not marked
+read-only, so it asks you before each call and shows the text. Nothing on this path starts, resumes or
+schedules a run: no cycle, job, planning cycle, chat turn, focus or schedule. It needs
 `Authorization: Bearer <token>` instead of an `Origin`. The token opens this path only: the pages and the
 rest of the API do not take it. Without a `mcp-token` file (a regular file that only its owner can read, 32
 characters or more) the path answers 404. `CONSOLE_MCP_TOKEN_FILE` names another place for the file.

@@ -97,3 +97,35 @@ export async function call(cfg, method, route, { query = {}, body } = {}) {
   if (data == null) throw new Error('The console did not answer with JSON');
   return data;
 }
+
+/** Send one local file to the console as an attachment: returns {token, name, size}. */
+export async function upload(cfg, teamId, file) {
+  const full = path.resolve(home(file));
+  let st;
+  try {
+    st = fs.statSync(full);
+  } catch {
+    throw new Error(`No such file: ${full}`);
+  }
+  if (!st.isFile()) throw new Error(`Not a file: ${full}`);
+  if (st.size === 0) throw new Error(`Empty file: ${full}`);
+  if (st.size > 20 * 1024 * 1024) throw new Error(`Larger than 20 MB: ${full}`);
+  const url = new URL(`/api/mcp/teams/${teamId}/attachments`, cfg.base);
+  url.searchParams.set('name', path.basename(full));
+  const token = readToken(cfg.tokenFile);
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(300_000),
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/octet-stream' },
+      body: fs.readFileSync(full)
+    });
+  } catch (e) {
+    throw new Error(`The console at ${cfg.base} did not answer (${e?.cause?.code || e?.name || 'error'})`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.token) throw new Error(`Console answered ${res.status} for ${path.basename(full)}: ${data?.message || res.statusText}`);
+  return data;
+}

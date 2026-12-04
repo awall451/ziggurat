@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_DIR, readJson, writeJson } from './config.js';
-import { threads } from './feedback.js';
+import { threads, send } from './feedback.js';
+import { audit } from './audit.js';
 
 const KEY_RE = /^[a-f0-9]{16}$/;
 const ASK_IN_TEXT = /\b[0-9]{8}T[0-9]{6}Z-a-[a-z0-9-]{1,40}/g;
@@ -124,4 +125,42 @@ export function reopenEscalation(project, key) {
     writeJson(marksFile(project), all);
   }
   return { ok: true };
+}
+
+/**
+ * The owner deals with an entry, from the Inbox page or the MCP path:
+ * 'answer' sends the text to the lead as a note and closes the entry,
+ * 'dismiss' closes it with nothing sent, 'reopen' takes the owner's mark back.
+ * An answer that could not be delivered is kept (it can be sent again from the
+ * Inbox) and the entry is closed all the same: the result says `delivered`.
+ */
+export async function ownerActs(project, user, { action, key, text = '' }) {
+  action = String(action || '');
+  key = String(key || '');
+  try {
+    if (action === 'dismiss') {
+      closeEscalation(project, key, 'dismissed', { by: user.name });
+      audit(user, project.id, 'escalation-dismiss', { key });
+      return { ok: true };
+    }
+    if (action === 'reopen') {
+      reopenEscalation(project, key);
+      audit(user, project.id, 'escalation-reopen', { key });
+      return { ok: true };
+    }
+    if (action === 'answer') {
+      const entry = findEscalation(project, key);
+      const answer = String(text || '').trim();
+      if (!answer) throw new Error('Write an answer first');
+      // The heading is the team's own text: quoted so the lead knows which entry this is about.
+      const meta = await send(project, user, { tier: 'note', text: `About your escalation "${entry.title}":\n\n${answer}`, attachments: [], inReplyTo: null });
+      closeEscalation(project, key, 'answered', { by: user.name, messageId: meta.id });
+      audit(user, project.id, 'escalation-answer', { key, id: meta.id }, { ok: meta.delivered, detail: meta.error });
+      return { ok: true, id: meta.id, delivered: meta.delivered, error: meta.error };
+    }
+    throw new Error('Unknown action');
+  } catch (e) {
+    audit(user, project.id, ['answer', 'dismiss', 'reopen'].includes(action) ? `escalation-${action}` : 'escalation-unknown', { key: key.slice(0, 40) }, { ok: false, detail: e.message });
+    throw e;
+  }
 }
