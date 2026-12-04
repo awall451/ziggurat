@@ -1199,6 +1199,7 @@ cat > "$FB/claude" <<'EOF'
 printf '%s\n' "$@" > "$FAKE_ARGS"
 while [ $# -gt 0 ]; do [ "$1" = -p ] && { printf '%s' "$2" > "$FAKE_PROMPT"; break; }; shift; done
 [ -n "${FAKE_TOUCH:-}" ] && echo x > "$FAKE_TOUCH"
+[ -n "${FAKE_CMD:-}" ] && eval "$FAKE_CMD"
 sid=$(grep -A1 -x -e --session-id -e --resume "$FAKE_ARGS" | tail -1)
 [ -n "${FAKE_JSON:-}" ] && { echo "$FAKE_JSON"; exit 1; }
 # stream-json (the Chat tab, kit 0.33): events first, the result last.
@@ -1267,7 +1268,9 @@ check "a revision keeps the rest and counts up" 'grep -qx "Rev: 2" "$S/backlog-o
 refuse "the owner decides on a proposal that does not exist" akb set 20260101T000000Z-b-abcdef approved 1
 refuse "a bad decision" akb set "$B1" maybe 2
 refuse "a bad revision" akb set "$B1" approved x
+rm -f "$S/owner-acted"
 akb set "$B1" approved 1 > /dev/null
+check "a decision on a backlog item marks that the owner acted (kit 0.39)" '[ -e "$S/owner-acted" ]'
 check "an approval of an older revision does not count" 'grep -q "revised after approved" <<< "$(ob list)"'
 akb set "$B1" approved 2 > /dev/null
 check "approved" 'grep -q "$B1  approved" <<< "$(ob list)"'
@@ -1680,9 +1683,10 @@ printf 'tz UTC\nslot daily 03:00\n' > "$T/etc/schedule"
 for i in 1 2 3 4 5 6 7; do jq -nc --arg d "$(date +%F)" '{date:$d, counted:true, kind:"normal"}'; done >> "$S/ledger/cycles.jsonl"
 out=$(cycle 2>&1)
 check "in focus a cycle runs without a slot and past the usual cap" '[ -s "$FAKE_PROMPT" ] && [ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .focus_since)" = "$(foc show | jq -r .focus.since)" ]'
-check "the lead is told about focus and how to say it is blocked" 'grep -q "^## Focus" "$FAKE_PROMPT" && grep -q "owner-focus blocked" "$FAKE_PROMPT"'
+check "the lead is told about focus and how to say it is blocked or out of work" 'grep -q "^## Focus" "$FAKE_PROMPT" && grep -qF "owner-focus blocked \"<what you wait for>\" \"<what the owner does to resolve it>\"" "$FAKE_PROMPT" && grep -q "owner-focus idle" "$FAKE_PROMPT"'
 check "and the order of work: issues in progress, then new ones, then its own roadmap" 'grep -q "1. Owner issues that are .in_progress." "$FAKE_PROMPT" && grep -q "2. Then owner issues that are .new." "$FAKE_PROMPT" && grep -q "3. Only when no open issue is left" "$FAKE_PROMPT"'
 check "a focus cycle says whether it changed only notes" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .notes_only)" = true ]'
+check "and it was not killed" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -c "[.halted, .killed]")" = "[false,null]" ]'
 : > "$FAKE_LOG"; tick_at "$(TZ=UTC date -d "$(TZ=UTC date +%F) 03:00" +%s)" 2> /dev/null
 check "the schedule's slot is skipped while in focus" 'grep -q "skipped: in focus" "$S/schedule.log"'
 out=$(cycle 2>&1); foc check
@@ -1692,11 +1696,16 @@ check "then the schedule holds again" 'grep -q "waiting for the next slot" <<< "
 # Blocked on the owner: the lead says so.
 foc set --open --per-day 50 > /dev/null
 check "owner-focus blocked needs a reason" '! "$BIN/owner-focus" blocked > /dev/null 2>&1'
-out=$("$BIN/owner-focus" blocked "waiting for the owner to test on the device")
+check "and what the owner does to resolve it (kit 0.39)" '! "$BIN/owner-focus" blocked "waiting for the owner to test on the device" > /dev/null 2>&1 && [ ! -e "$S/focus-out/blocked" ]'
+out=$("$BIN/owner-focus" blocked "waiting for the owner to test on the device" "install build 12; play level 1; send what you saw")
 touch -d '-1 min' "$S/owner-acted"
 foc check
-check "the lead saying it is blocked pauses the focus, it does not end it (kit 0.37)" '[ -e "$S/focus" ] && [ -e "$S/focus.blocked" ] && [ ! -e "$S/focus-out/blocked" ] && grep -q "paused: blocked on the owner: waiting for the owner to test on the device" "$S/schedule.log"'
+check "the lead saying it is blocked pauses the focus, it does not end it (kit 0.37)" '[ -e "$S/focus" ] && [ -e "$S/focus.blocked" ] && [ ! -e "$S/focus-out/blocked" ] && grep -q "paused: waiting on the owner: waiting for the owner to test on the device" "$S/schedule.log"'
 check "show says it is paused, and why" 'grep -q "test on the device" <<< "$(foc show | jq -r .focus.blocked.reason)" && [ "$(foc show | jq -r ".focus.blocked.since | type")" = number ]'
+check "and its kind and what the owner does (kit 0.39)" '[ "$(foc show | jq -r .focus.blocked.kind)" = owner ] && [ "$(foc show | jq -r .focus.blocked.how)" = "install build 12; play level 1; send what you saw" ]'
+cp -p "$S/focus.blocked" "$T/blocked.keep"; printf '%s blocked on the owner: an old pause\n' "$(date +%s)" > "$S/focus.blocked"
+check "a pause written by an older kit is read as waiting on the owner" '[ "$(foc show | jq -r "[.focus.blocked.kind, .focus.blocked.reason, .focus.blocked.how] | join(\"|\")")" = "owner|blocked on the owner: an old pause|" ]'
+cp -p "$T/blocked.keep" "$S/focus.blocked"
 out=$(cycle 2>&1)
 check "no focus cycle while paused" 'grep -q "focus paused: waiting on the owner" <<< "$out" && [ ! -e "$FAKE_PROMPT" ]'
 foc check
@@ -1706,25 +1715,84 @@ tarball n | "$BIN/agent-kit-inbox" put 20260107T070000Z-o-unblock note owner > /
 check "an owner message marks that the owner acted" '[ -e "$S/owner-acted" ] && [ "$(stat -c %Y "$S/owner-acted")" -ge "$(stat -c %Y "$S/focus.blocked")" ]'
 foc check
 check "the owner acting resumes the focus and starts the next cycle at once" '[ -e "$S/focus" ] && [ ! -e "$S/focus.blocked" ] && [ -e "$S/focus.resumed" ] && [ "$(starts)" -ge 1 ] && grep -q "resumed: the owner acted" "$S/schedule.log"'
-check "an old request to pause does not count after a resume" '"$BIN/owner-focus" blocked "old" > /dev/null; touch -d "-2 min" "$S/focus-out/blocked"; foc check; [ ! -e "$S/focus.blocked" ]'
+check "an old request to pause does not count after a resume" '"$BIN/owner-focus" blocked "old" "do it" > /dev/null; touch -d "-2 min" "$S/focus-out/blocked"; foc check; [ ! -e "$S/focus.blocked" ]'
 rm -f "$S/focus-out/blocked"
-check "the lead is told the focus pauses, not ends" '"$BIN/owner-focus" prompt | grep -q "The focus then pauses"'
-"$BIN/owner-focus" blocked "again" > /dev/null; foc check
+check "the lead is told the focus pauses, not ends" '"$BIN/owner-focus" prompt | grep -q "the focus pauses after this cycle and stays on"'
+"$BIN/owner-focus" blocked "again" "do it" > /dev/null; foc check
 check "resume by hand" '[ -e "$S/focus.blocked" ] && foc resume | grep -q "focus resumed: by the owner" && [ ! -e "$S/focus.blocked" ]'
 check "resume of a focus that is not paused says so" 'foc resume | grep -q "not paused"'
 foc clear > /dev/null
 check "owner-focus says nothing when no focus is on" '[ -z "$("$BIN/owner-focus" prompt)" ] && ! "$BIN/owner-focus" blocked "x" > /dev/null 2>&1'
 check "ending a focus clears its pause" '[ ! -e "$S/focus.blocked" ] && [ ! -e "$S/focus.resumed" ]'
-# Blocked on the owner: two cycles in a row that changed only notes.
+# Out of work (kit 0.39): the lead says so; the focus pauses and the owner giving work resumes it.
+foc set --open --per-day 50 > /dev/null
+check "owner-focus idle needs its line" '! "$BIN/owner-focus" idle > /dev/null 2>&1'
+"$BIN/owner-focus" idle "the dashboard is done; next would be the weekly report" > /dev/null; foc check
+check "out of work pauses the focus, with its kind" '[ -e "$S/focus" ] && [ "$(foc show | jq -r .focus.blocked.kind)" = idle ] && grep -q "dashboard is done" <<< "$(foc show | jq -r .focus.blocked.reason)" && [ -n "$(foc show | jq -r .focus.blocked.how)" ] && grep -q "paused: out of work: the dashboard is done" "$S/schedule.log"'
+out=$(cycle 2>&1)
+check "no focus cycle while out of work" 'grep -q "focus paused: out of work" <<< "$out" && [ ! -e "$FAKE_PROMPT" ]'
+sleep 1; : > "$FAKE_LOG"
+tarball i1 | "$BIN/agent-kit-issues" put 20260107T080000Z-i-0f0c05 bug > /dev/null; foc check
+check "a new issue of the owner resumes it" '[ ! -e "$S/focus.blocked" ] && [ "$(starts)" -ge 1 ]'
+"$BIN/owner-focus" idle "done again" > /dev/null; "$BIN/owner-focus" blocked "a" "b" > /dev/null
+check "the last word of the lead counts: blocked replaces out of work" '[ -e "$S/focus-out/blocked" ] && [ ! -e "$S/focus-out/idle" ]'
+foc clear > /dev/null
+check "ending a focus clears what the lead asked" '[ ! -e "$S/focus-out/blocked" ] && [ ! -e "$S/focus-out/idle" ]'
+# No progress: two cycles in a row that changed only notes. The lead is warned after the first.
 foc set --open --per-day 50 > /dev/null
 out=$(cycle 2>&1); foc check
+check "the first focus cycle carries no warning" '! grep -q "the last cycle changed only" "$FAKE_PROMPT"'
 check "one cycle with only notes is not enough" '[ -e "$S/focus" ] && [ ! -e "$S/focus.blocked" ]'
-out=$(cycle 2>&1); foc check
-check "two in a row pause the focus" '[ -e "$S/focus" ] && grep -q "two cycles in a row changed only" "$S/focus.blocked"'
+out=$(cycle 2>&1)
+check "after it the lead is warned (kit 0.39)" 'grep -q "^## Focus: the last cycle changed only the team.s notes" "$FAKE_PROMPT" && grep -q "^## Focus$" "$FAKE_PROMPT"'
+foc check
+check "two in a row pause the focus, as no progress" '[ -e "$S/focus" ] && grep -q "two cycles in a row changed only" "$S/focus.blocked" && [ "$(foc show | jq -r .focus.blocked.kind)" = no-progress ] && grep -q "paused: no progress:" "$S/schedule.log"'
 foc resume > /dev/null; foc check
 check "after a resume the cycles before it do not pause it again" '[ ! -e "$S/focus.blocked" ]'
-out=$(cycle 2>&1); out=$(cycle 2>&1); foc check
+out=$(cycle 2>&1)
+check "nor warn the lead" '! grep -q "the last cycle changed only" "$FAKE_PROMPT"'
+out=$(cycle 2>&1); foc check
 check "two more such cycles after the resume pause it again" '[ -e "$S/focus.blocked" ]'
+foc clear > /dev/null
+# Work submitted to the gate is a ready/* branch of the workspace (kit 0.39: it was looked for on the gate).
+foc set --open --per-day 50 > /dev/null
+WS=$T/ws
+submit() { echo "git -C $WS checkout -q -B fw gate/main && mkdir -p $WS/$(dirname "$1") && echo \$RANDOM > $WS/$1 && git -C $WS add -A && git -C $WS -c user.name=t -c user.email=t@t.invalid commit -q -m w && git -C $WS branch -f ready/$2 fw > /dev/null"; }
+out=$(FAKE_CMD=$(submit src/game.c focus-a) cycle 2>&1)
+check "a branch submitted at the end of the cycle counts as work" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .notes_only)" = false ]'
+out=$(FAKE_CMD=$(submit docs/agents/STATE.md focus-b) cycle 2>&1)
+check "a submitted branch with only notes does not" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .notes_only)" = true ]'
+out=$(cycle 2>&1)
+check "a branch submitted in an earlier cycle is not counted again" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .notes_only)" = true ]'
+foc clear > /dev/null
+# Cycles that did not come to their end (kit 0.39): a halt, a kill. Neither is "only notes".
+foc set --open --per-day 50 > /dev/null
+out=$(FAKE_CMD="echo 'stop owner halt' > $S/control; kill -TERM \$PPID; exit 143" cycle 2>&1)
+check "a cycle halted by the owner is written as halted, and says nothing about notes" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -c "[.halted, .killed, .notes_only]")" = "[true,null,null]" ] && grep -q "halted by the owner" <<< "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .summary)"'
+echo "run 2026-01-07T06:00:00+00:00" > "$S/control"
+out=$(FAKE_CMD="echo 'stop owner halt' > $S/control; kill -TERM \$PPID; exit 143" cycle 2>&1); echo "run 2026-01-07T06:00:00+00:00" > "$S/control"; foc check
+check "two halted cycles do not pause the focus" '[ ! -e "$S/focus.blocked" ]'
+out=$(FAKE_CMD="kill -TERM \$PPID; exit 143" cycle 2>&1)
+check "a signal with no halt behind it is not the owner" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r "[.halted, .killed, .notes_only] | map(tostring) | join(\"|\")")" = "false|signal|null" ] && grep -q "stopped by a signal" <<< "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .summary)"'
+foc check
+check "one such cycle is not enough" '[ ! -e "$S/focus.blocked" ]'
+export AGENT_KIT_MEMEVENTS=$T/memory.events; echo "oom_kill 0" > "$AGENT_KIT_MEMEVENTS"
+out=$(FAKE_CMD="echo 'oom_kill 1' > $AGENT_KIT_MEMEVENTS; exit 137" cycle 2>&1)
+check "a cycle ended by a memory kill says so" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r "[.halted, .killed, .notes_only] | map(tostring) | join(\"|\")")" = "false|memory|null" ] && grep -q "killed for memory" <<< "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .summary)"'
+foc check
+check "two cycles in a row with no result pause the focus, as cycles failing, with the cause" '[ "$(foc show | jq -r .focus.blocked.kind)" = failed ] && grep -q "killed for memory" <<< "$(foc show | jq -r .focus.blocked.reason)" && grep -q "paused: cycles failing:" "$S/schedule.log"'
+out=$(cycle 2>&1)
+check "no focus cycle while its cycles fail" 'grep -q "focus paused: cycles failing" <<< "$out" && [ ! -e "$FAKE_PROMPT" ]'
+foc resume > /dev/null; foc check
+check "Resume tries again, and the failures before it no longer count" '[ ! -e "$S/focus.blocked" ]'
+out=$(cycle 2>&1)
+check "the lead of the next cycle is told of the memory kill" 'grep -q "^## Memory" "$FAKE_PROMPT"'
+out=$(FAKE_CMD="echo 'oom_kill 2' > $AGENT_KIT_MEMEVENTS; $(submit src/b.c focus-c)" cycle 2>&1)
+check "a memory kill that the cycle outlived is noted, and its work counts" '[ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r "[.killed, .notes_only, .rc] | map(tostring) | join(\"|\")")" = "memory|false|0" ] && [ "$(tail -1 "$S/ledger/cycles.jsonl" | jq -r .turns)" != null ]'
+out=$(cycle 2>&1); foc check
+check "and it is no failed cycle" 'grep -q "^## Memory" "$FAKE_PROMPT" && [ ! -e "$S/focus.blocked" ]'
+unset AGENT_KIT_MEMEVENTS
+check "over its memory limit a cycle loses one process, not all (kit 0.39)" 'grep -qx "OOMPolicy=continue" "$BIN/../systemd/agent-kit-lead.service"'
 foc clear > /dev/null
 foc set --until $(($(date +%s) + 120)) --per-day 50 > /dev/null
 AGENT_KIT_NOW=$(($(date +%s) + 200)) foc check

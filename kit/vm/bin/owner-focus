@@ -1,9 +1,15 @@
 #!/bin/bash
 # owner-focus: for the lead, while the owner has put the team in focus (kit 0.27).
 #
-#   owner-focus blocked "<why>"   the team can do nothing more without the owner:
-#                                 the focus pauses after this cycle until the owner acts (kit 0.37)
-#   owner-focus prompt            the focus rule for the lead's prompt (nothing when no focus is on)
+#   owner-focus blocked "<what you wait for>" "<what the owner does to resolve it>"
+#                                 the team can do nothing more without the owner: the focus
+#                                 pauses after this cycle until the owner acts (kit 0.37; both
+#                                 lines are required from kit 0.39, the owner reads them as they are)
+#   owner-focus idle "<what is done, and what would come next>"
+#                                 the team is out of work and waits for nothing: the focus pauses
+#                                 until the owner gives it work (kit 0.39)
+#   owner-focus prompt [--warn]   the focus rule for the lead's prompt (nothing when no focus is on);
+#                                 --warn: the last cycle changed only the team's notes
 #
 # Neutral wording: it must fit every team and theme.
 set -uo pipefail
@@ -18,15 +24,40 @@ die() { echo "owner-focus: $*" >&2; exit 2; }
 case "${1:-}" in
   blocked)
     [ -f "$FOCUS" ] || die "no focus is on: nothing to pause"
-    why=$(printf '%s' "${*:2}" | tr -d '\000-\037' | head -c 300)
-    [ -n "$why" ] || die "say why, in one line: owner-focus blocked \"waiting for the owner to test the build on the device\""
+    what=$(printf '%s' "${2:-}" | tr -d '\000-\037' | head -c 300)
+    how=$(printf '%s' "${3:-}" | tr -d '\000-\037' | head -c 300)
+    { [ -n "$what" ] && [ -n "$how" ]; } || die "two lines, what you wait for and what the owner does to resolve it: owner-focus blocked \"the build of cycle 12 tested on the device\" \"install build 12 from the releases page, play the first level, send a message with what you saw\""
+    [ $# -le 3 ] || die "two lines, each in quotes"
     [ -d "$OUT" ] || die "no place for the request ($OUT)"
-    printf '%s\n' "$why" > "$OUT/.blocked.tmp" && mv "$OUT/.blocked.tmp" "$OUT/blocked" || die "could not write the request"
-    echo "noted: the focus pauses after this cycle until the owner answers or approves. Finish and report as usual."
+    printf '%s\n%s\n' "$what" "$how" > "$OUT/.blocked.tmp" && mv "$OUT/.blocked.tmp" "$OUT/blocked" || die "could not write the request"
+    rm -f "$OUT/idle"
+    echo "noted: the focus pauses after this cycle. The owner sees both lines in the Inbox; the next cycle starts once the owner answers, approves or decides. Finish and report as usual."
+    ;;
+
+  idle)
+    [ -f "$FOCUS" ] || die "no focus is on: nothing to pause"
+    what=$(printf '%s' "${2:-}" | tr -d '\000-\037' | head -c 300)
+    [ -n "$what" ] || die "say what is done and what would come next, in one line: owner-focus idle \"the dashboard is done and published; next would be the weekly report on Monday\""
+    [ $# -le 2 ] || die "one line, in quotes"
+    [ -d "$OUT" ] || die "no place for the request ($OUT)"
+    printf '%s\n' "$what" > "$OUT/.idle.tmp" && mv "$OUT/.idle.tmp" "$OUT/idle" || die "could not write the request"
+    rm -f "$OUT/blocked"
+    echo "noted: the focus pauses after this cycle, as out of work. The next cycle starts once the owner sends a message, opens an issue or approves a backlog item. Finish and report as usual."
     ;;
 
   prompt)
     [ -f "$FOCUS" ] || exit 0
+    if [ "${2:-}" = --warn ]; then
+      cat << 'EOF'
+## Focus: the last cycle changed only the team's notes
+
+Nothing but notes reached the gate in the last cycle. If this cycle does the same, the focus pauses
+as "no progress" and the owner is asked to look. So in this cycle: do real work and submit it, or,
+if there is none, say which it is with `owner-focus blocked` or `owner-focus idle` (below), in your
+own words.
+
+EOF
+    fi
     cat << 'EOF'
 ## Focus
 
@@ -40,14 +71,20 @@ team gets far. The order of work while in focus:
 3. Only when no open issue is left that the team can work on without the owner: your own roadmap.
 
 Planned jobs the owner set for a time run first, as their own one-shot cycles; the kit starts them.
-One rule more: if the team can do nothing more that is worth a
-cycle without the owner (everything left waits for the owner's answer, approval, test or decision),
-run `owner-focus blocked "<one line: what you wait for>"` and end the cycle. The focus then pauses
-instead of spending the owner's usage on cycles that can only write notes; it stays on, and the next
-cycle starts by itself once the owner answers, approves or decides something. Read what the owner
-sent at the start of that cycle. Do not say so while there is still real work you can do.
+Two rules more, so that the owner's usage is not spent on cycles that can only write notes. In both
+the focus pauses after this cycle and stays on; do not use either while there is real work you can do.
+
+- **Waiting on the owner.** Everything left waits for the owner's answer, approval, test or decision:
+  run `owner-focus blocked "<what you wait for>" "<what the owner does to resolve it>"` and end the
+  cycle. The owner reads both lines as they are, with nothing else beside them: name the thing (which
+  build, which question, which page) and the steps, so that the owner can act without reading your
+  notes. The next cycle starts by itself once the owner answers, approves or decides something. Read
+  what the owner sent at the start of that cycle.
+- **Out of work.** Everything is done and nothing waits for the owner:
+  run `owner-focus idle "<what is done, and what would come next>"` and end the cycle. The next cycle
+  starts once the owner sends a message, opens an issue or approves a backlog item.
 EOF
     ;;
 
-  *) die "usage: owner-focus blocked \"<why>\" | prompt" ;;
+  *) die "usage: owner-focus blocked \"<what you wait for>\" \"<what the owner does>\" | idle \"<what is done, what is next>\" | prompt [--warn]" ;;
 esac

@@ -168,8 +168,12 @@ const posInt = (v) => (Number.isInteger(v) && v >= 0 && v < 1e11 ? v : null);
  * or null on an older kit. `on`: this team runs in focus; `paused`: it waits for
  * another team's focus; `ended`: when and why its last focus ended.
  */
-// Paused while the team is blocked on the owner (kit 0.37): resumes when the owner acts.
-const blockedOf = (b) => (b && typeof b === 'object' && posInt(b.since) ? { since: b.since, reason: String(b.reason || '').replace(/[^A-Za-z0-9 .,:;()_@/-]/g, '').slice(0, 200) } : null);
+// A paused focus (kit 0.37): it resumes when the owner acts. Its kind (kit 0.39; an older kit
+// knows only the first): the team waits on the owner, is out of work, made no progress, or its
+// cycles fail. `reason` is the team's line, `how` what the owner does about it.
+const PAUSE_KINDS = ['owner', 'idle', 'no-progress', 'failed'];
+const line = (v) => String(v || '').replace(/[^A-Za-z0-9 .,:;()_@/-]/g, '').slice(0, 200);
+const blockedOf = (b) => (b && typeof b === 'object' && posInt(b.since) ? { since: b.since, kind: PAUSE_KINDS.includes(b.kind) ? b.kind : 'owner', reason: line(b.reason), how: line(b.how) } : null);
 
 export function focusOf(text) {
   let o;

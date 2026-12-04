@@ -1,7 +1,7 @@
 <script>
   import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
-  import { num, usd, dur, between, ago, idleText, waitingParts, stallText, pillState } from '$lib/format.js';
+  import { num, usd, dur, between, ago, idleText, waitingParts, stallText, pillState, pauseWords } from '$lib/format.js';
   import Icon from '$lib/components/Icon.svelte';
   import Popover from '$lib/components/Popover.svelte';
   import RunCycle from '$lib/components/RunCycle.svelte';
@@ -133,7 +133,7 @@
     {@const f = p.status.focus.on}
     {#if f.blocked}
       <div class="note s-interrupted">
-        In focus, paused since {fwhen(f.blocked.since)}, waiting on you: {f.blocked.reason}. <a href="/p/{p.id}/inbox#focus">Answer it in the Inbox</a> and it carries on.
+        In focus, paused since {fwhen(f.blocked.since)}, {pauseWords(f.blocked).label}: {f.blocked.reason}. <a href="/p/{p.id}/inbox#focus">{pauseWords(f.blocked).short}</a>
       </div>
     {:else}
     <div class="note s-running">

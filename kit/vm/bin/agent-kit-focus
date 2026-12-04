@@ -26,15 +26,22 @@
 # planned jobs run first, pulled forward from their set times; `check` keeps
 # this file and lead-cycle starts no focus cycle while it is fresh. A job blocked
 # on the owner does not hold the focus.
-# A focus pauses (kit 0.37; before, it ended) when the team is blocked on the
-# owner: the lead says so (owner-focus blocked "<why>", a file in
-# $STATE/focus-out) or two cycles in a row in focus changed nothing but the
-# team's notes (lead-cycle writes notes_only in the ledger). Only the owner, its
-# time or its cycle count end a focus.
-# $STATE/focus.blocked "<unix> <why>": paused; lead-cycle starts no focus cycle.
+# A focus pauses (kit 0.37; before, it ended) instead of spending cycles that
+# get nowhere. Four kinds (kit 0.39; before, all were "blocked on the owner"):
+#   owner        the lead waits for the owner (owner-focus blocked "<what>" "<how>",
+#                a file in $STATE/focus-out)
+#   idle         the lead is out of work (owner-focus idle "<what>")
+#   no-progress  two cycles in a row in focus changed nothing but the team's notes
+#                (lead-cycle writes notes_only in the ledger; the lead is warned after one)
+#   failed       two cycles in a row in focus ended with no result (killed for
+#                memory, by a signal, or no output)
+# Only the owner, its time or its cycle count end a focus.
+# $STATE/focus.blocked: paused; lead-cycle starts no focus cycle. First line
+# "<unix> <what>" (all there was before kit 0.39), then "kind=<kind>" and "how=<text>".
 # $STATE/focus.resumed "<unix>": the last resume; earlier requests and cycles no longer count.
 # $STATE/owner-acted: touched by every owner action the VM sees (messages, gate
-# and package decisions). Newer than focus.blocked: the focus resumes.
+# and package decisions, a new issue, a decision on a backlog item). Newer than
+# focus.blocked: the focus resumes.
 set -uo pipefail
 PATH=${AGENT_KIT_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 export PATH
@@ -100,15 +107,19 @@ scheduled_items() {
   for f in "$AT"/2*.job; do [ -f "$f" ] && head -c 4096 "$f"; done 2> /dev/null | grep -aoE '[0-9]{8}T[0-9]{6}Z-b-[a-f0-9]{6}' | sort -u
 }
 end_focus() { # reason
-  rm -f "$FOCUS" "$OUT/blocked" "$HOLD" "$SCHEDULED" "$BLOCKED" "$RESUMED"
+  rm -f "$FOCUS" "$OUT/blocked" "$OUT/idle" "$HOLD" "$SCHEDULED" "$BLOCKED" "$RESUMED"
   write "$ENDED" "$now $1"
   log "ended: $1"
   echo "focus ended: $1"
 }
-pause_focus() { # reason
-  rm -f "$OUT/blocked" "$HOLD"
-  write "$BLOCKED" "$now $1"
-  log "paused: $1"
+clean() { tr -cd 'A-Za-z0-9 .,:;()_@/-' | head -c 200; }
+kind_label() {
+  case "$1" in idle) echo "out of work" ;; no-progress) echo "no progress" ;; failed) echo "cycles failing" ;; *) echo "waiting on the owner" ;; esac
+}
+pause_focus() { # kind what [how]
+  rm -f "$OUT/blocked" "$OUT/idle" "$HOLD"
+  write "$BLOCKED" "$now $2"$'\n'"kind=$1"$'\n'"how=${3:-}"
+  log "paused: $(kind_label "$1"): $2"
 }
 resume_focus() { # how
   rm -f "$BLOCKED"
@@ -149,7 +160,7 @@ case "${1:-show}" in
     [ ! -e "$PAUSED" ] || die "this team is paused for another team's focus"
     [ "$(systemctl is-enabled "$LEAD.timer" 2> /dev/null)" = enabled ] || die "the lead timer is off. Resume the team first"
     install -d -m 755 "$STATE"
-    rm -f "$OUT/blocked" "$BLOCKED" "$RESUMED"
+    rm -f "$OUT/blocked" "$OUT/idle" "$BLOCKED" "$RESUMED"
     # `since` names this focus in the ledger: it must be later than any earlier one's.
     since=$now
     prev=$(jq -s '[.[] | .focus_since // 0] | max // 0' "$LEDGER" 2> /dev/null)
@@ -226,18 +237,41 @@ case "${1:-show}" in
     fi
     # Requests and cycles from before the last resume no longer count.
     after=$(stat -c %Y "$FOCUS")
-    r="" rn=0; read -r r rn _ < "$RESUMED" 2> /dev/null || true
+    r="" rn=0; read -r r rn _ 2> /dev/null < "$RESUMED" || true
     [[ ${r:-} =~ ^[0-9]+$ ]] && [ "$r" -gt "$after" ] && after=$r
     [[ ${rn:-} =~ ^[0-9]+$ ]] || rn=0
-    # The lead says the team can do nothing more without the owner.
+    # The lead says the team can do nothing more without the owner: what it waits for, and what the owner does.
     if [ -f "$OUT/blocked" ] && [ ! -L "$OUT/blocked" ] && [ "$(stat -c %Y "$OUT/blocked")" -ge "$after" ]; then
-      why=$(head -c 300 "$OUT/blocked" | tr -cd 'A-Za-z0-9 .,:;()_@/-' | head -c 200)
-      pause_focus "blocked on the owner: ${why:-the lead said so}"
+      what=$(head -c 700 "$OUT/blocked" | sed -n 1p | clean)
+      how=$(head -c 700 "$OUT/blocked" | sed -n 2p | clean)
+      pause_focus owner "${what:-the lead said so}" "$how"
       exit 0
     fi
-    # Two cycles in a row in focus (since the last resume) that changed nothing but the team's notes.
-    last=$(jq -s --argjson t "$since" --argjson n "$rn" '.[$n:] | [.[] | select(.counted != false and (.focus_since // 0) == $t)] | .[-2:] | map(.notes_only == true) | if length == 2 and all then "yes" else "no" end' "$LEDGER" 2> /dev/null)
-    if [ "$last" = '"yes"' ]; then pause_focus "blocked on the owner: two cycles in a row changed only the team's notes"; exit 0; fi
+    # The lead says the team is out of work.
+    if [ -f "$OUT/idle" ] && [ ! -L "$OUT/idle" ] && [ "$(stat -c %Y "$OUT/idle")" -ge "$after" ]; then
+      what=$(head -c 400 "$OUT/idle" | sed -n 1p | clean)
+      pause_focus idle "${what:-the lead said so}" "Send the lead a message with what to do next, open an issue or approve a backlog item. Or stop the focus."
+      exit 0
+    fi
+    # The last two cycles in focus since the last resume. A halted cycle is the owner's doing and counts for neither rule.
+    last2=$(jq -sc --argjson t "$since" --argjson n "$rn" '.[$n:] | [.[] | select(.counted != false and .halted != true and (.focus_since // 0) == $t)] | .[-2:]' "$LEDGER" 2> /dev/null)
+    [ -n "$last2" ] || last2='[]'
+    # Both ended with no result: killed for memory, by a signal, or no output. Not the team's doing, and not a question for it.
+    cause=$(jq -r 'if length == 2 and all(.[]; .turns == null) then (.[-1].killed // "none") else empty end' <<< "$last2" 2> /dev/null)
+    if [ -n "$cause" ]; then
+      case "$cause" in
+        memory) what="two cycles in a row ended when a process was killed for memory (the cycles memory limit)" ;;
+        signal) what="two cycles in a row were stopped by a signal, not by a halt of the owner" ;;
+        *) what="two cycles in a row ended with no result" ;;
+      esac
+      pause_focus failed "$what" "Look at the last cycle on the Cycles tab. Resume tries again."
+      exit 0
+    fi
+    # Both changed nothing but the team's notes (the lead was warned after the first).
+    if [ "$(jq -r 'length == 2 and all(.[]; .notes_only == true)' <<< "$last2" 2> /dev/null)" = true ]; then
+      pause_focus no-progress "two cycles in a row changed only the teams notes" "Read the last cycles report. Send the lead a message with what to do, or Resume to try again."
+      exit 0
+    fi
     write "$SCHEDULED" "$(scheduled_items)"
     # Planned jobs go first (kit 0.29): no focus cycle while one is next.
     h=$(hold_for)
@@ -268,7 +302,10 @@ case "${1:-show}" in
         '{since: ($s | tonumber? // null), until: ($u | tonumber? // null), cycles: ($c | tonumber? // null), perDay: ($d | tonumber? // null), done: ($n | tonumber? // 0)}')
       if [ -f "$BLOCKED" ]; then
         read -r bat bwhy < "$BLOCKED"
-        f=$(jq -c --arg a "${bat:-}" --arg w "${bwhy:-}" '. + {blocked: {since: ($a | tonumber? // null), reason: $w}}' <<< "$f")
+        bkind=$(sed -n 's/^kind=//p' "$BLOCKED" | head -1)
+        [[ ${bkind:-} =~ ^(owner|idle|no-progress|failed)$ ]] || bkind=owner
+        f=$(jq -c --arg a "${bat:-}" --arg w "${bwhy:-}" --arg k "$bkind" --arg h "$(sed -n 's/^how=//p' "$BLOCKED" | head -1)" \
+          '. + {blocked: {since: ($a | tonumber? // null), kind: $k, reason: $w, how: $h}}' <<< "$f")
       fi
     fi
     [ -f "$PAUSED" ] && p=$(jq -nc --arg s "$(field "$PAUSED" since)" --arg u "$(field "$PAUSED" until)" --arg f "$(field "$PAUSED" for)" \

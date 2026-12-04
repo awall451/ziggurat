@@ -48,6 +48,11 @@ describe('what waits for the owner', () => {
     expect(waitingParts({ asks: 1, publishing: 1 })).toEqual({ total: 2, inbox: 2, backlog: 0, chat: 0, text: '1 question · publishing is not working' });
     // A focus paused while the team is blocked on the owner waits in the Inbox, said first and without a number.
     expect(waitingParts({ focus: 1, asks: 1 })).toEqual({ total: 2, inbox: 2, backlog: 0, chat: 0, text: 'focus paused, waiting on you · 1 question' });
+    // With its kind (kit 0.39): not every pause is a question for the owner.
+    expect(waitingParts({ focus: 1, focusKind: 'idle' }).text).toBe('focus paused, out of work');
+    expect(waitingParts({ focus: 1, focusKind: 'no-progress' }).text).toBe('focus paused, no progress');
+    expect(waitingParts({ focus: 1, focusKind: 'failed' }).text).toBe('focus paused, cycles failing');
+    expect(waitingParts({ focus: 1, focusKind: 'owner' }).text).toBe('focus paused, waiting on you');
     expect(waitingParts({ focus: 0 })).toEqual({ total: 0, inbox: 0, backlog: 0, chat: 0, text: 'Nothing' });
     expect(waitingParts(undefined)).toEqual({ total: 0, inbox: 0, backlog: 0, chat: 0, text: 'Nothing' });
   });

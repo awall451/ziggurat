@@ -188,7 +188,7 @@
       </div>
     {/if}
 
-    <p class="small dim">When {name} is blocked on you (its lead says so, or two cycles in a row change only its notes) the focus pauses instead of spending cycles and waits in the Inbox. It carries on once you send a message, approve or decide something there, or press Resume.</p>
+    <p class="small dim">The focus pauses instead of spending cycles that get nowhere, and waits in the Inbox with its reason: {name} waits on you, is out of work, made no progress in two cycles, or two cycles failed. It carries on once you send a message, approve or decide something there, or press Resume.</p>
     {#if problem}<p class="small s-failed" role="alert">{problem}</p>{:else if why}<p class="small s-interrupted">{why}</p>{/if}
   </div>
   <div class="actions">

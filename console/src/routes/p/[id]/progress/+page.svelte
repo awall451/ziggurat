@@ -105,6 +105,8 @@
             <td class="num">{usd(c.costUsd)}</td>
             <td class="nowrap">
               {#if c.halted}<span class="s-interrupted">halted by you</span>
+              {:else if c.killed && c.turns == null}<span class="s-failed">{c.killed === 'memory' ? 'killed: out of memory' : 'stopped by a signal'}</span>
+              {:else if c.killed === 'memory' && c.rc === 0 && !c.isError}<span class="s-done">finished</span> <span class="s-interrupted">one process killed for memory</span>
               {:else if c.limited}<span class="s-interrupted">usage limit, not counted</span>
               {:else if c.rc === 0 && !c.isError}<span class="s-done">finished</span>
               {:else}<span class="s-failed">ended with an error</span>{/if}

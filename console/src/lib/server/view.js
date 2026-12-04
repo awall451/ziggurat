@@ -80,6 +80,7 @@ export async function projectView(project, { wait = 3500 } = {}) {
     waiting: {
       // A focus paused while the team is blocked on the owner: it waits in the Inbox until it carries on.
       focus: status.focus?.on?.blocked ? 1 : 0,
+      focusKind: status.focus?.on?.blocked?.kind || null,
       asks: openAskCount(project),
       escalations: sum.escalations || 0,
       packages: status.packageRequests || 0,

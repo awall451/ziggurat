@@ -84,6 +84,9 @@ write_header() { # id kind raised number priority amended
   printf -- '---\n'
 }
 
+# The owner did something the team can see (kit 0.39 here): a focus paused for the owner resumes.
+owner_acted() { touch "$STATE/owner-acted" 2> /dev/null && chmod 644 "$STATE/owner-acted" 2> /dev/null; }
+
 case "${1:-}" in
   put)
     id=${2:-} kind=${3:-}
@@ -109,6 +112,7 @@ case "${1:-}" in
     find "$tmp" -type f -exec chmod 644 {} +
     mv "$tmp" "$IS/$id" || die "could not publish the issue"
     trap - EXIT
+    owner_acted
     echo "delivered issue $id kind=$kind"
     ;;
 
