@@ -37,6 +37,9 @@ MAX_FILES=8
 die() { echo "agent-kit-backlog: $*" >&2; exit 2; }
 umask 022
 
+# The owner did something the team can see (kit 0.39 here): a focus paused for the owner resumes.
+owner_acted() { touch "$STATE/owner-acted" 2> /dev/null && chmod 644 "$STATE/owner-acted" 2> /dev/null; }
+
 case "${1:-}" in
   plan)
     id=${2:-} from=${3:-} files=0
@@ -113,6 +116,7 @@ case "${1:-}" in
     install -d -m 755 "$BL/.owner"
     printf '%s %s %s\n' "$status" "$rev" "$(date -u +%FT%TZ)" > "$BL/.owner/.$pid.tmp"
     mv "$BL/.owner/.$pid.tmp" "$BL/.owner/$pid"
+    owner_acted
     echo "set $pid $status rev $rev"
     ;;
 

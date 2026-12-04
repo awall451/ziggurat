@@ -75,7 +75,17 @@ describe('what the VM says about focus', () => {
 describe('a focus paused while blocked on the owner (kit 0.37)', () => {
   it('is read with its reason, cleaned', () => {
     const f = focusOf('{"focus":{"since":1795400000,"until":null,"cycles":null,"perDay":12,"done":3,"blocked":{"since":1795401000,"reason":"your approval of check-x <b>"}},"paused":null,"ended":null}');
-    expect(f.on.blocked).toEqual({ since: 1795401000, reason: 'your approval of check-x b' });
+    // An older kit says no kind and no "how": the team waits on the owner.
+    expect(f.on.blocked).toEqual({ since: 1795401000, kind: 'owner', reason: 'your approval of check-x b', how: '' });
+  });
+
+  it('is read with its kind and what the owner does (kit 0.39)', () => {
+    const one = (b) => focusOf(JSON.stringify({ focus: { since: 1, perDay: 2, blocked: { since: 1795401000, ...b } } })).on.blocked;
+    expect(one({ kind: 'owner', reason: 'build 12 tested on the device', how: 'install it; play level 1 <b>' })).toEqual({ since: 1795401000, kind: 'owner', reason: 'build 12 tested on the device', how: 'install it; play level 1 b' });
+    expect(one({ kind: 'idle', reason: 'all done' }).kind).toBe('idle');
+    expect(one({ kind: 'no-progress', reason: 'x' }).kind).toBe('no-progress');
+    expect(one({ kind: 'failed', reason: 'x' }).kind).toBe('failed');
+    expect(one({ kind: 'something else', reason: 'x' }).kind).toBe('owner');
     expect(focusOf('{"focus":{"since":1,"perDay":2,"blocked":{"since":"x"}}}').on.blocked).toBeNull();
   });
 

@@ -63,6 +63,9 @@ export function readCycles(fleet) {
         session: c.session ?? null,
         limited: !!c.limited,
         halted: !!c.halted,
+        // Killed, not halted (kit 0.39): 'memory' (a process over the cycle's memory limit) or
+        // 'signal'. A memory kill may leave the cycle running to its end.
+        killed: c.killed === 'memory' || c.killed === 'signal' ? c.killed : null,
         // The overrun brake stopped it (kit 0.18).
         overrun: !!c.overrun,
         counted: c.counted !== false,
@@ -95,7 +98,7 @@ export function readCycles(fleet) {
  * and chat turns are short and say nothing about a cycle). {secs, costUsd, n}.
  */
 export function typicalCycle(cycles) {
-  const real = cycles.filter((c) => c.counted && !c.halted && !isChat(c) && c.kind !== 'plan' && Number.isFinite(c.secs) && c.secs > 60).slice(-10);
+  const real = cycles.filter((c) => c.counted && !c.halted && !(c.killed && c.turns == null) && !isChat(c) && c.kind !== 'plan' && Number.isFinite(c.secs) && c.secs > 60).slice(-10);
   const median = (xs) => {
     const v = xs.filter(Number.isFinite).sort((a, b) => a - b);
     if (!v.length) return null;

@@ -36,7 +36,7 @@ export const TOOLS = [
     name: 'waiting',
     title: 'What waits on the owner',
     description:
-      "One team's open escalations (with the `key` that names each), the lead's open questions (with the default the lead falls back on) and the owner's messages with the lead's replies, in full text. `focus`: set when the team's focus is paused because the team is blocked on the owner, with the team's reason and how it carries on. `all: true` adds the settled ones. " +
+      "One team's open escalations (with the `key` that names each), the lead's open questions (with the default the lead falls back on) and the owner's messages with the lead's replies, in full text. `focus`: set when the team's focus is paused, with its `kind` (`owner`: the team waits on the owner; `idle`: out of work; `no-progress`: two cycles changed only notes; `failed`: two cycles ended with no result), the team's reason, what the team says the owner does (`toCarryOn`) and how it carries on. `all: true` adds the settled ones. " +
       DATA,
     input: { team, all: z.boolean().optional().describe('Include closed and answered entries') },
     annotations: read,

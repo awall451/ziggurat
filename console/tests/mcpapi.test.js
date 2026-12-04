@@ -148,6 +148,10 @@ describe('what the MCP path reads', () => {
     const f = api.focusWaiting({ focus: { on: { since: 1795400000, blocked: { since: 1795401000, reason: 'waiting for a test on the device' } } } });
     expect(f).toMatchObject({ pausedSince: new Date(1795401000 * 1000).toISOString(), reason: 'waiting for a test on the device' });
     expect(f.how).toMatch(/sends the team a message/);
+    // An older kit: no kind, no line on what the owner does.
+    expect(f).toMatchObject({ kind: 'owner', toCarryOn: '' });
+    const idle = api.focusWaiting({ focus: { on: { since: 1795400000, blocked: { since: 1795401000, kind: 'idle', reason: 'all done', how: 'send what is next' } } } });
+    expect(idle).toMatchObject({ kind: 'idle', reason: 'all done', toCarryOn: 'send what is next' });
   });
 
   it('gives the notes index and one note', () => {

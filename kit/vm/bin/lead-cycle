@@ -70,11 +70,17 @@ if [ -z "$oneshot" ] && [ -n "$focus_since" ] && [ -f "$STATE/focus.hold" ] \
   read -r hid hat _ < "$STATE/focus.hold"
   echo "focus: holding for planned job ${hid:-?} at $(date -d "@${hat:-0}" -Is 2>/dev/null)"; exit 0
 fi
-# Paused while the team is blocked on the owner (kit 0.37): agent-kit-focus check resumes it
-# when the owner acts. Jobs still run.
+# Paused (kit 0.37; its kinds, kit 0.39): the team waits on the owner, is out of work, made no
+# progress, or its cycles fail. agent-kit-focus check resumes it when the owner acts. Jobs still run.
 if [ -z "$oneshot" ] && [ -n "$focus_since" ] && [ -f "$STATE/focus.blocked" ]; then
   read -r _ bwhy < "$STATE/focus.blocked"
-  echo "focus paused: waiting on the owner: ${bwhy:-the lead said so}"; exit 0
+  case "$(sed -n 's/^kind=//p' "$STATE/focus.blocked" | head -1)" in
+    idle) bkind="out of work" ;;
+    no-progress) bkind="no progress" ;;
+    failed) bkind="cycles failing" ;;
+    *) bkind="waiting on the owner" ;;
+  esac
+  echo "focus paused: $bkind: ${bwhy:-the lead said so}"; exit 0
 fi
 if [ -z "$oneshot" ] && [ -z "$focus_since" ] && [ -f "$STATE/paused" ]; then
   pu=$(fkey "$STATE/paused" until)
@@ -126,8 +132,18 @@ cd "$WORKSPACE" || exit 1
 PLAN_TOOLS="Read,Grep,Glob,Bash"
 workspace_print() { { git rev-parse HEAD 2>/dev/null; git status --porcelain 2>/dev/null; git worktree list --porcelain 2>/dev/null; git branch --list 2>/dev/null; } | sha256sum | cut -c1-16; }
 git fetch -q gate 2>/dev/null || true
-# What the gate holds before the cycle, to tell afterwards what the cycle changed (focus only).
-focus_refs() { git for-each-ref --format='%(objectname) %(refname)' refs/remotes/gate/main 'refs/remotes/gate/ready/' 2>/dev/null; }
+# Main on the gate and the branches submitted to it, before the cycle, to tell afterwards what the
+# cycle changed (focus only). Submitted branches are the workspace's own ready/* branches: the gate
+# fetches them from here (before kit 0.39 this looked for them on the gate, where they never are,
+# so work submitted at the end of a cycle was not seen).
+focus_refs() { git for-each-ref --format='%(objectname) %(refname)' refs/remotes/gate/main refs/heads/ready/ 2>/dev/null; }
+# Processes of this cycle killed for memory so far (kit 0.39): the service's own count.
+oom_kills() {
+  local f=${AGENT_KIT_MEMEVENTS:-/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)/memory.events} n
+  n=$(awk '$1 == "oom_kill" {print $2}' "$f" 2>/dev/null)
+  [[ ${n:-} =~ ^[0-9]+$ ]] && echo "$n" || echo 0
+}
+oom_before=$(oom_kills)
 refs_before=""
 [ -n "$focus_since" ] && refs_before=$(focus_refs)
 start=$(date -Is); t0=$SECONDS
@@ -166,7 +182,23 @@ if [ -x "$KIT/bin/owner-packages" ]; then
 fi
 # Focus (kit 0.27): the rule for a team that is blocked on the owner. Nothing unless in focus.
 if [ -n "$focus_since" ] && [ "$kind" != plan ] && [ -x "$KIT/bin/owner-focus" ]; then
-  focusrule=$("$KIT/bin/owner-focus" prompt 2>/dev/null) && [ -n "$focusrule" ] && prompt+=$'\n\n'"$focusrule"
+  # After a cycle that changed only the team's notes the lead is warned (kit 0.39): one more
+  # and the focus pauses. Cycles from before the last resume do not count.
+  warn=()
+  rn=0; read -r _ rn _ 2>/dev/null < "$STATE/focus.resumed" || true
+  [[ ${rn:-} =~ ^[0-9]+$ ]] || rn=0
+  lastnotes=$(jq -s --argjson t "$focus_since" --argjson n "$rn" '.[$n:] | [.[] | select(.counted != false and (.focus_since // 0) == $t)] | .[-1].notes_only == true' "$LEDGER" 2>/dev/null)
+  [ "$lastnotes" = true ] && warn=(--warn)
+  focusrule=$("$KIT/bin/owner-focus" prompt "${warn[@]}" 2>/dev/null) && [ -n "$focusrule" ] && prompt+=$'\n\n'"$focusrule"
+fi
+# A process of the last cycle was killed for memory (kit 0.39): say so, the lead decides what to change.
+if [ "$kind" != plan ] && [ "$(tail -n 1 "$LEDGER" 2>/dev/null | jq -r '.killed // empty' 2>/dev/null)" = memory ]; then
+  prompt+=$'\n\n'"## Memory
+
+In the last cycle a process of this team was killed because the cycle used more memory than its
+limit. All processes a cycle starts share that limit: the lead, its agents, builds and tests
+together. Find what used the memory (builds or tests run in parallel are the usual cause) and run
+it with less at a time. Check that what the killed process was doing is complete before you rely on it."
 fi
 # The kit's cost rules (kit 0.20): nothing for a planning cycle.
 if [ -x "$KIT/bin/agent-kit-rules" ]; then
@@ -247,10 +279,29 @@ claude -p "$prompt" \
   --output-format json > "$run.json" 2> "$run.err"
 rc=$?
 rm -f "$STATE/ledger/current"
-# Focus: did this cycle change anything but the team's notes? Main on the gate
-# since the start, and the branches submitted to it. Nothing at all counts as notes only.
+# A halt writes control=stop before it stops the cycle. A signal with no halt behind it is not
+# the owner (kit 0.39): the cycle was killed. For memory when the service's count of kills rose;
+# with OOMPolicy=continue such a kill ends one process and the cycle goes on, and is still noted.
+killed=null
+if [ "$(oom_kills)" -gt "$oom_before" ]; then killed='"memory"'; fi
+if $halted && ! grep -q '^stop' "$STATE/control" 2>/dev/null; then
+  halted=false
+  [ "$killed" = null ] && killed='"signal"'
+fi
+[ "$killed" = null ] && ! $halted && [ "$rc" -gt 128 ] && killed='"signal"'
+# Usage-limit hit? (session/weekly limit, rate limit). Then this attempt is
+# not counted and the timer simply retries later; after the reset the next
+# attempt runs normally. No human needed.
+limited=false
+if grep -qiE "usage limit|session limit|weekly limit|limit reached|hit your .*limit|rate.?limit|resets at|429" "$run.json" "$run.err" 2>/dev/null \
+   && [ "$(jq -r '.num_turns // 0' "$run.json" 2>/dev/null || echo 0)" -le 2 ]; then
+  limited=true
+fi
+# Focus: did this cycle change anything but the team's notes? Main on the gate since the start,
+# and the branches submitted to it. Nothing at all counts as notes only. A cycle that did not
+# come to its end (halted, killed, a usage limit, no result) says nothing either way: null.
 notes_only=null
-if [ -n "$focus_since" ]; then
+if [ -n "$focus_since" ] && ! $halted && ! $limited && [ -s "$run.json" ]; then
   git fetch -q gate 2>/dev/null || true
   main0=$(awk '$2 == "refs/remotes/gate/main" {print $1}' <<< "$refs_before")
   changed=$(
@@ -265,14 +316,6 @@ if [ -n "$focus_since" ]; then
 fi
 touched=false
 [ "$kind" = plan ] && [ "$(workspace_print)" != "$before" ] && touched=true
-# Usage-limit hit? (session/weekly limit, rate limit). Then this attempt is
-# not counted and the timer simply retries later; after the reset the next
-# attempt runs normally. No human needed.
-limited=false
-if grep -qiE "usage limit|session limit|weekly limit|limit reached|hit your .*limit|rate.?limit|resets at|429" "$run.json" "$run.err" 2>/dev/null \
-   && [ "$(jq -r '.num_turns // 0' "$run.json" 2>/dev/null || echo 0)" -le 2 ]; then
-  limited=true
-fi
 # Stopped by the brake (agent-kit-oneshot brake, kit 0.18): the job ran to twice its estimate.
 overrun=false
 [ -n "$oneshot" ] && [ "$(head -c 80 "$STATE/oneshot.overrun" 2>/dev/null)" = "$oneshot" ] && overrun=true
@@ -287,12 +330,12 @@ fi
 # an empty file and still exits 0, so check for content first: otherwise a
 # halted cycle would get no ledger line at all.
 if ! { [ -s "$run.json" ] && jq -e -c --arg date "$today" --arg start "$start" --arg end "$(date -Is)" --arg sid "$sid" --arg oneshot "$oneshot" --arg slot "$slot" --arg kind "$kind" --arg plan "$plan" --argjson touched $touched --argjson free "$([ -n "$free" ] && echo true || echo false)" --argjson fsince "${focus_since:-null}" --argjson notes "$notes_only" \
-      --argjson secs $((SECONDS - t0)) --argjson rc $rc --argjson limited $limited --argjson halted $halted --argjson overrun $overrun --argjson est $est \
+      --argjson secs $((SECONDS - t0)) --argjson rc $rc --argjson limited $limited --argjson halted $halted --argjson killed "$killed" --argjson overrun $overrun --argjson est $est \
   '# Tokens of the whole run, sub-agents included, per model and summed (kit 0.19).
    ((.modelUsage // {}) | if type == "object" then . else {} end
      | map_values({in:(.inputTokens // 0), out:(.outputTokens // 0), cr:(.cacheReadInputTokens // 0),
                    cw:(.cacheCreationInputTokens // 0), think:(.thinkingTokens // 0), usd:(.costUSD // 0)})) as $models |
-   {date:$date, start:$start, end:$end, secs:$secs, rc:$rc, limited:$limited, counted:($limited | not), halted:$halted, overrun:$overrun,
+   {date:$date, start:$start, end:$end, secs:$secs, rc:$rc, limited:$limited, counted:($limited | not), halted:$halted, killed:$killed, overrun:$overrun,
     oneshot:(if $oneshot == "" then null else $oneshot end),
     slot:(if $slot == "" then null else $slot end),
     kind:$kind, free:$free, focus_since:$fsince, notes_only:$notes, plan:(if $plan == "" then null else $plan end), touched_code:$touched,
@@ -303,11 +346,11 @@ if ! { [ -s "$run.json" ] && jq -e -c --arg date "$today" --arg start "$start" -
     session:(.session_id // $sid), is_error:(.is_error // null),
     summary:((.result // "") | tostring | .[-600:])}' "$run.json" >> "$LEDGER" 2>/dev/null; }; then
   jq -nc --arg date "$today" --arg start "$start" --arg end "$(date -Is)" --arg sid "$sid" --arg oneshot "$oneshot" --arg slot "$slot" --arg kind "$kind" --arg plan "$plan" --argjson touched $touched --argjson rc $rc --argjson free "$([ -n "$free" ] && echo true || echo false)" --argjson fsince "${focus_since:-null}" --argjson notes "$notes_only" \
-     --argjson secs $((SECONDS - t0)) --argjson limited $limited --argjson halted $halted --argjson overrun $overrun --argjson est $est --arg err "$(tail -c 600 "$run.err")" \
-     '{date:$date, start:$start, end:$end, secs:$secs, rc:$rc, limited:$limited, counted:($limited | not), halted:$halted, overrun:$overrun,
+     --argjson secs $((SECONDS - t0)) --argjson limited $limited --argjson halted $halted --argjson killed "$killed" --argjson overrun $overrun --argjson est $est --arg err "$(tail -c 600 "$run.err")" \
+     '{date:$date, start:$start, end:$end, secs:$secs, rc:$rc, limited:$limited, counted:($limited | not), halted:$halted, killed:$killed, overrun:$overrun,
        oneshot:(if $oneshot == "" then null else $oneshot end),
     slot:(if $slot == "" then null else $slot end), kind:$kind, free:$free, focus_since:$fsince, notes_only:$notes, plan:(if $plan == "" then null else $plan end),
-    touched_code:$touched, est_min:$est, session:$sid, summary:((if $overrun then "stopped: the job ran to twice its estimate. " elif $halted then "halted by the owner mid-cycle. " else "no json output: " end) + $err)}' >> "$LEDGER"
+    touched_code:$touched, est_min:$est, session:$sid, summary:((if $overrun then "stopped: the job ran to twice its estimate. " elif $halted then "halted by the owner mid-cycle. " elif $killed == "memory" then "stopped: a process of the cycle was killed for memory and the cycle ended with it. " elif $killed == "signal" then "stopped by a signal, not by a halt of the owner. " else "no json output: " end) + $err)}' >> "$LEDGER"
 fi
-echo "cycle done rc=$rc limited=$limited halted=$halted oneshot=${oneshot:-no} in $((SECONDS - t0))s"
+echo "cycle done rc=$rc limited=$limited halted=$halted killed=$killed oneshot=${oneshot:-no} in $((SECONDS - t0))s"
 exit 0

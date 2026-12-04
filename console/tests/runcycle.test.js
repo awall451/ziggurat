@@ -58,7 +58,7 @@ describe('when a cycle can be run now', () => {
 describe('what a cycle typically takes', () => {
   it('is the median of the last ten real cycles, planning and chat left out', () => {
     const c = (secs, costUsd, o = {}) => ({ counted: true, halted: false, kind: 'normal', secs, costUsd, ...o });
-    const t = typicalCycle([c(600, 1), c(1800, 3), c(1200, 2), c(30, 0.1), c(5000, 9, { kind: 'plan' }), c(4000, 8, { halted: true }), c(9000, 20, { kind: 'chat' })]);
+    const t = typicalCycle([c(600, 1), c(1800, 3), c(1200, 2), c(30, 0.1), c(5000, 9, { kind: 'plan' }), c(4000, 8, { halted: true }), c(7000, 0, { killed: 'memory', turns: null }), c(9000, 20, { kind: 'chat' })]);
     expect(t).toEqual({ secs: 1200, costUsd: 2, n: 3 });
     expect(typicalCycle([])).toEqual({ secs: null, costUsd: null, n: 0 });
   });

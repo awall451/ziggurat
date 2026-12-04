@@ -20,3 +20,7 @@ TimeoutStartSec=12h
 TimeoutStopSec=60
 Nice=5
 MemoryMax=10G
+# Over the limit the kernel kills one process of the cycle, the biggest. The cycle goes on
+# (kit 0.39; systemd's default stops the whole unit): the lead sees what failed and the ledger
+# notes the kill.
+OOMPolicy=continue

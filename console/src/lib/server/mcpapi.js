@@ -52,7 +52,9 @@ const cycleRow = (c, summaryMax = 1500) =>
     costUsd: c.costUsd ?? null,
     turns: c.turns ?? null,
     rc: c.rc ?? null,
-    outcome: c.isError ? 'failed' : c.limited ? 'limited' : c.overrun ? 'overrun' : c.halted ? 'halted' : 'done',
+    outcome: c.isError ? 'failed' : c.limited ? 'limited' : c.overrun ? 'overrun' : c.halted ? 'halted' : c.killed && c.turns == null ? 'killed' : 'done',
+    // 'memory' or 'signal' (kit 0.39). With outcome 'done': one process was killed for memory, the cycle went on.
+    killed: c.killed || null,
     slot: c.slot || null,
     oneshot: c.oneshot || null,
     plan: c.plan || null,
@@ -60,16 +62,20 @@ const cycleRow = (c, summaryMax = 1500) =>
   };
 
 /**
- * A focus paused while the team is blocked on the owner, from the team's status:
- * {pausedSince, reason, how} or null. The reason is the team's own line.
+ * A paused focus, from the team's status: {pausedSince, kind, reason, toCarryOn, how} or null.
+ * `kind` (kit 0.39): 'owner' (the team waits on the owner), 'idle' (out of work),
+ * 'no-progress' (two cycles changed only notes), 'failed' (two cycles ended with no result).
+ * `reason` and `toCarryOn` are the team's own lines.
  */
 export function focusWaiting(status) {
   const b = status?.focus?.on?.blocked;
   if (!b) return null;
   return {
     pausedSince: new Date(b.since * 1000).toISOString(),
+    kind: b.kind || 'owner',
     reason: b.reason || '',
-    how: 'The focus carries on by itself when the owner sends the team a message, decides a held change or a package request, or presses Resume in the console. Something the owner did elsewhere is not seen by the team until then.'
+    toCarryOn: b.how || '',
+    how: 'The focus carries on by itself when the owner sends the team a message, opens an issue, decides a held change, a package request or a backlog item, or presses Resume in the console. Something the owner did elsewhere is not seen by the team until then.'
   };
 }
 

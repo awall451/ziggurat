@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { refreshNow } from '$lib/refresh.js';
+  import { pauseWords } from '$lib/format.js';
   import { page, navigating } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import Popover from '$lib/components/Popover.svelte';
@@ -111,7 +112,7 @@
   {#each focusing as focus (focus.id)}
     <div class="focusbar" role="status">
       {#if focus.blocked}
-        <span><b>Focus:</b> <a href="/p/{focus.id}/inbox#focus">{focus.name}</a> is paused, waiting on you: {focus.blocked.reason}. Answer it in the <a href="/p/{focus.id}/inbox#focus">Inbox</a>, or press Resume when it is done.</span>
+        <span><b>Focus:</b> <a href="/p/{focus.id}/inbox#focus">{focus.name}</a> is paused, {pauseWords(focus.blocked).label}: {focus.blocked.reason}. <a href="/p/{focus.id}/inbox#focus">{pauseWords(focus.blocked).short}</a></span>
       {:else}
         <span><b>Focus:</b> <a href="/p/{focus.id}/topology">{focus.name}</a> runs cycles back to back{focus.until ? ` until ${fwhen(focus.until)}` : focus.cycles ? ` · ${focus.done} of ${focus.cycles} cycles` : ' until you switch it off'} · at most {focus.perDay} a day{focus.hold ? ` · planned jobs first: next the ${focus.hold.kind === 'once' ? 'one-time cycle' : focus.hold.kind === 'plan' ? 'planning cycle' : 'job'} set for ${fwhen(focus.hold.at)}` : ''}</span>
       {/if}

@@ -84,8 +84,45 @@ export function stallText(st, now = Date.now()) {
 /** The team's state for its pill: "stalled" for a running cycle that is stuck. */
 export const pillState = (status) => (status?.state === 'running' && status?.stalled ? 'stalled' : status?.state === 'checking' ? 'idle' : status?.state);
 
+/**
+ * A paused focus in words, by its kind (kit 0.39; see blockedOf in live.js):
+ * `label` after "paused,", `about` what the pause means, `carry` what makes it carry on,
+ * `ask` the hint in the field for a message to the lead.
+ */
+const PAUSE = {
+  owner: {
+    label: 'waiting on you',
+    about: 'The lead said the team can do nothing more without you.',
+    carry: 'The team sees a message, a decision on a held change or on a package request, and nothing you did elsewhere: say so here and the focus carries on.',
+    short: 'Answer it in the Inbox, or press Resume when it is done.',
+    ask: 'what you did or decided'
+  },
+  idle: {
+    label: 'out of work',
+    about: 'The lead said everything is done and the team waits for nothing.',
+    carry: 'It carries on when you send a message with what to do next, open an issue or approve a backlog item. Or stop the focus.',
+    short: 'Give it work in the Inbox, or stop the focus.',
+    ask: 'what to work on next'
+  },
+  'no-progress': {
+    label: 'no progress',
+    about: 'Two cycles in a row changed only the team\'s notes, and the lead did not say why.',
+    carry: 'Read the last cycle\'s report. Tell the lead what to do, or carry on to try again.',
+    short: 'See the Inbox.',
+    ask: 'what to do'
+  },
+  failed: {
+    label: 'cycles failing',
+    about: 'Two cycles in a row ended with no result. This is not a question from the team.',
+    carry: 'Carrying on tries again: when the cause is still there, the focus pauses again after two more cycles.',
+    short: 'See the Inbox. Resume tries again.',
+    ask: 'what to change'
+  }
+};
+export const pauseWords = (blocked) => PAUSE[blocked?.kind] || PAUSE.owner;
+
 const WAITING = [
-  // A focus paused while the team is blocked on the owner (kit 0.37): one per project, said without a number.
+  // A paused focus (kit 0.37): one per project, said without a number and with its kind (focusKind).
   ['focus', 'focus paused, waiting on you', 'focus paused, waiting on you', true],
   ['asks', 'question', 'questions'],
   ['escalations', 'escalation', 'escalations'],
@@ -111,7 +148,7 @@ const WAITING = [
 export function waitingParts(waiting) {
   const w = waiting || {};
   const n = (k) => (Number.isFinite(w[k]) && w[k] > 0 ? w[k] : 0);
-  const parts = WAITING.filter(([k]) => n(k)).map(([k, one, many, plain]) => (plain ? one : `${n(k)} ${n(k) > 1 ? many : one}`));
+  const parts = WAITING.filter(([k]) => n(k)).map(([k, one, many, plain]) => (k === 'focus' ? `focus paused, ${pauseWords({ kind: w.focusKind }).label}` : plain ? one : `${n(k)} ${n(k) > 1 ? many : one}`));
   return { total: WAITING.reduce((t, [k]) => t + n(k), 0), inbox: n('focus') + n('asks') + n('packages') + n('held') + n('publishing'), backlog: n('chat') + n('planDrafts'), chat: n('talk'), text: parts.join(' · ') || 'Nothing' };
 }
 

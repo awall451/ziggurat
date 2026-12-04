@@ -1,6 +1,6 @@
 <script>
   import { invalidateAll } from '$app/navigation';
-  import { when } from '$lib/format.js';
+  import { when, pauseWords } from '$lib/format.js';
   import { md } from '$lib/md.js';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -186,6 +186,10 @@
   // a message, a held change decided or a package decided, and nothing the owner
   // did elsewhere: so the pause waits here, with a way to say so and carry on.
   const blocked = $derived(p.status.focus?.on?.blocked || null);
+  // Its kind in words (kit 0.39): waiting on the owner, out of work, no progress, cycles failing.
+  const pause = $derived(pauseWords(blocked));
+  // For a pause the kit made by itself, the last cycle's own report says more than the kit's line.
+  const lastReport = $derived(blocked && (blocked.kind === 'no-progress' || blocked.kind === 'failed') ? String(p.summary?.lastCycle?.summary || '').trim() : '');
   let focusText = $state('');
   let focusBusy = $state(false);
   let focusProblem = $state('');
@@ -483,16 +487,28 @@
   <aside class="side">
     {#if blocked}
       <section class="block" id="focus">
-        <h2>Focus paused, waiting on you</h2>
+        <h2>Focus paused, {pause.label}</h2>
         <article class="panel esc">
-          <h3>{blocked.reason || 'The team is blocked on you'}</h3>
+          {#if blocked.how}
+            <dl class="pause">
+              <dt>{blocked.kind === 'owner' ? 'Waiting for' : 'What happened'}</dt>
+              <dd>{blocked.reason || 'The lead did not say'}</dd>
+              <dt>To carry on</dt>
+              <dd>{blocked.how}</dd>
+            </dl>
+          {:else}
+            <h3>{blocked.reason || 'The team is blocked on you'}</h3>
+          {/if}
+          {#if lastReport}
+            <p class="small"><span class="dim">The last cycle's report:</span> {lastReport.length >= 600 ? '… ' : ''}{lastReport}</p>
+          {/if}
           <p class="dim small">
-            Paused {when(new Date(blocked.since * 1000).toISOString())}: no focus cycle starts meanwhile. {lead} said the team can do nothing more without you, or two cycles in a row changed only its notes.
-            The team sees a message, a decision on a held change or on a package request, and nothing you did elsewhere: say so here and the focus carries on.
+            Paused {when(new Date(blocked.since * 1000).toISOString())}: no focus cycle starts meanwhile. {blocked.kind === 'owner' && !blocked.how ? `${lead} said the team can do nothing more without you, or two cycles in a row changed only its notes.` : pause.about}
+            {pause.carry}
           </p>
           {#if focusProblem}<p class="s-failed small" role="alert">{focusProblem}</p>{/if}
           {#if p.canControl}
-            <textarea class="field" rows="3" placeholder="Tell {lead} what you did or decided" bind:value={focusText}></textarea>
+            <textarea class="field" rows="3" placeholder="Tell {lead} {pause.ask}" bind:value={focusText}></textarea>
             <div class="actions end">
               <button class="btn quiet sm" disabled={focusBusy} onclick={() => focusOn(false)} title="The next cycle starts at once, with nothing sent">Carry on without a message</button>
               <button class="btn primary sm" disabled={focusBusy || !focusText.trim()} onclick={() => focusOn(true)} title="{lead} reads it at the start of the next cycle, which starts at once">Send and carry on</button>
@@ -739,6 +755,18 @@
 </div>
 
 <style>
+  .pause {
+    margin: 0 0 8px;
+  }
+  .pause dt {
+    font-size: 0.8em;
+    opacity: 0.7;
+    margin-top: 6px;
+  }
+  .pause dd {
+    margin: 2px 0 0;
+    font-weight: 600;
+  }
   .domains {
     list-style: none;
     margin: 6px 0 0;

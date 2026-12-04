@@ -42,7 +42,7 @@ function gateRows(project) {
   }
 }
 
-const outcomeOf = (c) => (c.limited ? 'limited' : c.overrun ? 'overrun' : c.halted ? 'halted' : c.rc !== 0 || c.isError ? 'failed' : 'done');
+const outcomeOf = (c) => (c.limited ? 'limited' : c.overrun ? 'overrun' : c.halted ? 'halted' : c.killed && c.turns == null ? 'killed' : c.rc !== 0 || c.isError ? 'failed' : 'done');
 
 /** One history line for a ledger line, or null while its transcript has not arrived. */
 function lineFor(project, c, { usage, item, gate, now }) {
