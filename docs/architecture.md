@@ -71,7 +71,10 @@ the console's `/api/mcp/...` path with a token; the console answers from what it
 and what waits on the owner, a team's notes, its cycles and cost, its planning requests and proposals. It
 never talks to a VM itself. Besides reading, the path can put an owner message in a team's inbox (also as
 the answer to a question of the lead, or to an escalation, which then stops waiting on the owner), the same
-way the Inbox page does; Claude Code asks the owner before each such call. It starts no run of any kind.
+way the Inbox page does; Claude Code asks the owner before each such call. It can also keep a planning
+request as a draft (`console-data/backlog/<project>/drafts/<id>/`: `draft.json` and `att/`), which the owner
+opens on the Planning tab and starts there: the draft itself never reaches the VM. It starts no run of any
+kind.
 What a team wrote is handed over marked as written by the team, to be read as data. Setup and the routes:
 [console/README.md](../console/README.md), "Reading from a Claude session".
 

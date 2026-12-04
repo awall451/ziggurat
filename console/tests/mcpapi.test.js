@@ -120,7 +120,7 @@ describe('what the MCP path reads', () => {
     const out = await api.teams();
     expect(out.teams.map((t) => t.id)).toEqual(['demo']);
     const t = out.teams[0];
-    expect(t.waiting).toEqual({ escalations: 2, questions: 0, messages: 0, issues: 0 });
+    expect(t.waiting).toEqual({ escalations: 2, questions: 0, messages: 0, issues: 0, planDrafts: 0 });
     expect(t.lastCycle.start).toBe('2026-01-03T10:00:00+00:00');
     expect(t.lastCycle.summary.length).toBeLessThanOrEqual(601);
     expect(typeof t.state).toBe('string');

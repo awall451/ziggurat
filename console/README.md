@@ -210,11 +210,19 @@ Put the same token in `~/.config/ziggurat/mcp-token` (mode 600) on the workstati
 | `POST /api/mcp/teams/<id>/refresh` | copy the team's data from its VM now |
 | `POST /api/mcp/teams/<id>/messages` | a message to the lead `{tier, text, inReplyTo, attachments}`; `inReplyTo` answers a question of the lead |
 | `POST /api/mcp/teams/<id>/escalations/<key>` | `{action: "answer", text}`, `{action: "dismiss"}` or `{action: "reopen"}`, as on the Inbox page |
-| `POST /api/mcp/teams/<id>/attachments?name=` | one file for a message (the body is the file); returns its token |
+| `POST /api/mcp/teams/<id>/attachments?name=` | one file for a message or a planning request (the body is the file); returns its token |
+| `POST /api/mcp/teams/<id>/planning-drafts` | keep a planning request for you to start: `{focus, maxProposals, at, attachments}` |
+| `DELETE /api/mcp/teams/<id>/planning-drafts/<draft>` | remove one |
 
-The first six read. The last three put something in the team's inbox in your name, where the lead reads it
-in its next cycle; in Claude Code the two sending tools (`send_message`, `answer_escalation`) are not marked
-read-only, so it asks you before each call and shows the text. Nothing on this path starts, resumes or
+The first six read. `messages` and `escalations` put something in the team's inbox in your name, where the
+lead reads it in its next cycle; in Claude Code the two sending tools (`send_message`, `answer_escalation`)
+are not marked read-only, so it asks you before each call and shows the text.
+
+A planning draft is how a talk about what a team should do next ends: Claude stores the request you agreed
+on (the text, files such as a review, a cap on proposals, a suggested time) and it appears on the team's
+Planning tab under "Prepared for you", with a number on the tab. Nothing is sent to the VM. **Open in the
+form** fills the planning form; you read it, change what you like, and start the planning cycle with the
+form's own buttons, now or later. Starting it removes the draft. Up to 10 are kept per team. Nothing on this path starts, resumes or
 schedules a run: no cycle, job, planning cycle, chat turn, focus or schedule. It needs
 `Authorization: Bearer <token>` instead of an `Origin`. The token opens this path only: the pages and the
 rest of the API do not take it. Without a `mcp-token` file (a regular file that only its owner can read, 32

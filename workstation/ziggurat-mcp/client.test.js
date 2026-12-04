@@ -38,9 +38,9 @@ before(async () => {
 after(() => fake.close());
 const cfg = () => ({ base, tokenFile });
 const READS = ['cycles', 'notes', 'planning', 'teams', 'waiting'];
-const ALL = ['answer_escalation', 'cycles', 'notes', 'planning', 'refresh', 'send_message', 'teams', 'waiting'];
+const ALL = ['answer_escalation', 'cycles', 'notes', 'planning', 'planning_draft_create', 'planning_draft_delete', 'refresh', 'send_message', 'teams', 'waiting'];
 // Every console route a tool may call. A new one here is a decision, not a detail.
-const ROUTES = ['cycles', 'escalations', 'messages', 'notes', 'planning', 'refresh', 'waiting'];
+const ROUTES = ['cycles', 'escalations', 'messages', 'notes', 'planning', 'planning-drafts', 'refresh', 'waiting'];
 const tool = (name) => TOOLS.find((t) => t.name === name);
 
 test('config.env is read as text, never run', () => {
@@ -158,6 +158,26 @@ test('answer_escalation posts the action; an answer needs its text', async () =>
   const out = await runTool(tool('answer_escalation'), cfg(), { team: 'demo', key, action: 'answer', text: '  ' });
   assert.equal(out.isError, true);
   assert.equal(seen.length, n);
+});
+
+test('planning_draft_create uploads the files, then stores the draft; delete removes it', async () => {
+  const f = path.join(dir, 'review.md');
+  fs.writeFileSync(f, '# review');
+  const n = seen.length;
+  const out = await runTool(tool('planning_draft_create'), cfg(), { team: 'demo', text: 'Plan the boundary work', files: [f], max_proposals: 4, suggested_start: '2030-01-02T09:00:00Z' });
+  assert.equal(out.isError, undefined);
+  const [up, post] = seen.slice(n);
+  assert.equal(`${up.method} ${up.url}`, 'POST /api/mcp/teams/demo/attachments?name=review.md');
+  assert.equal(`${post.method} ${post.url}`, 'POST /api/mcp/teams/demo/planning-drafts');
+  assert.deepEqual(JSON.parse(post.body), { focus: 'Plan the boundary work', maxProposals: 4, at: '2030-01-02T09:00:00Z', attachments: ['a'.repeat(24)] });
+  const id = '20300101T000000Z-pd-abcdef';
+  await runTool(tool('planning_draft_delete'), cfg(), { team: 'demo', id });
+  assert.equal(`${seen.at(-1).method} ${seen.at(-1).url}`, `DELETE /api/mcp/teams/demo/planning-drafts/${id}`);
+  const m = seen.length;
+  for (const args of [{ team: 'demo' }, { team: 'demo', text: '  ' }, { team: 'demo', text: 'x', suggested_start: 'next week' }]) {
+    assert.equal((await runTool(tool('planning_draft_create'), cfg(), args)).isError, true);
+  }
+  assert.equal(seen.length, m);
 });
 
 test('no tool can start or schedule a run', () => {

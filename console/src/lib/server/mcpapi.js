@@ -8,7 +8,8 @@
 // Preparing: an owner message, an answer to a lead question, an answer to or
 // a dismissal of an escalation. These reach the team's inbox, where the lead
 // reads them in its next cycle (a priority or urgent one, in the cycle that is
-// running). None of them starts a run. Starting anything (a cycle, a job, a
+// running). And a planning request kept as a draft on the console, for the
+// owner to open on the Planning tab and start. None of them starts a run. Starting anything (a cycle, a job, a
 // planning cycle, a chat turn, a focus, a schedule) is not on this path: do
 // not import those functions here.
 import { listProjects, getProject } from './config.js';
@@ -19,6 +20,7 @@ import { summary, readCycles, typicalCycle, notes, noteFile, isChat } from './ag
 import { escalationList, ownerActs } from './escalations.js';
 import { threads, send, saveDraftAttachment, TIERS } from './feedback.js';
 import { audit } from './audit.js';
+import { listPlanDrafts, planDraftCount, createPlanDraft, deletePlanDraft } from './plandrafts.js';
 import { openCount as openIssueCount } from './issues.js';
 import { readMetrics, weekly } from './metrics.js';
 import { list as backlogList, jobsFor } from './backlog.js';
@@ -84,7 +86,8 @@ export async function teams({ hidden = false } = {}) {
           escalations: sum?.escalations || 0,
           questions: t.asks.filter((a) => a.open).length,
           messages: t.messages.filter((m) => m.open).length,
-          issues: safely(() => openIssueCount(project), 0)
+          issues: safely(() => openIssueCount(project), 0),
+          planDrafts: safely(() => planDraftCount(project), 0)
         },
         teamIssuesOpen: sum?.issuesOpen ?? null,
         pull: pullInfo(project.id)
@@ -214,6 +217,7 @@ export function planning(project, { limit = 3 } = {}) {
         text: cut(x.text || '', 8000)
       }))
     })),
+    drafts: listPlanDrafts(project).map((d) => ({ ...d, focus: cut(d.focus, 8000), at: d.at ? new Date(d.at * 1000).toISOString() : null })),
     jobs: safely(() => jobsFor(project, status), []).map((j) => ({
       id: j.id,
       kind: j.kind,
@@ -275,6 +279,33 @@ export async function escalation(project, user, key, input = {}) {
 export function attach(project, name, data) {
   try {
     return saveDraftAttachment(project, name || 'file', data);
+  } catch (e) {
+    throw bad(e);
+  }
+}
+
+/**
+ * A planning request for the owner to start: {focus, maxProposals, at, attachments}.
+ * Kept on the console only. The owner opens it on the Planning tab and starts it there.
+ */
+export function planDraftCreate(project, user, input = {}) {
+  try {
+    const d = createPlanDraft(project, user, {
+      focus: input.focus,
+      maxProposals: input.maxProposals,
+      // A time comes in as ISO text or epoch seconds.
+      at: typeof input.at === 'string' && input.at ? Math.round(Date.parse(input.at) / 1000) : input.at,
+      attachments: input.attachments
+    });
+    return { ...d, at: d.at ? new Date(d.at * 1000).toISOString() : null, open: `/p/${project.id}/backlog`, started: false };
+  } catch (e) {
+    throw bad(e);
+  }
+}
+
+export function planDraftDelete(project, user, id) {
+  try {
+    return deletePlanDraft(project, user, String(id || ''));
   } catch (e) {
     throw bad(e);
   }

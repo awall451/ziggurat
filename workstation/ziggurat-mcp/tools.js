@@ -5,7 +5,9 @@
 //
 // Sending tools put something in a team's inbox in the owner's name: a
 // message, the answer to a question of the lead, the answer to an escalation.
-// The lead reads it in its next cycle. They start nothing, but what is sent
+// The lead reads it in its next cycle. The planning-draft tools keep a planning
+// request on the console for the owner to open and start: nothing goes to the
+// team. They start nothing, but what is sent
 // cannot be taken back, so they are never marked read-only: Claude Code asks
 // the owner before each call and shows the exact text.
 import { z } from 'zod';
@@ -67,7 +69,7 @@ export const TOOLS = [
     name: 'planning',
     title: 'Planning requests and proposals',
     description:
-      "The team's last planning requests, the lead's proposals for each (title, estimate, risk, text) with the owner's decision, and the jobs that are scheduled. " + DATA,
+      "The team's last planning requests, the lead's proposals for each (title, estimate, risk, text) with the owner's decision, the jobs that are scheduled, and `drafts`: planning requests prepared for the owner that they have not started yet. " + DATA,
     input: { team, limit: z.number().int().min(1).max(20).optional().describe('How many planning requests (default 3)') },
     annotations: read,
     run: (cfg, a) => call(cfg, 'GET', `teams/${a.team}/planning`, { query: { limit: a.limit } })
@@ -121,6 +123,35 @@ export const TOOLS = [
       if (a.action === 'answer' && !String(a.text || '').trim()) throw new Error('An answer needs its text');
       return call(cfg, 'POST', `teams/${a.team}/escalations/${a.key}`, { body: { action: a.action, text: a.action === 'answer' ? a.text : '' } });
     }
+  },
+  {
+    name: 'planning_draft_create',
+    title: 'Prepare a planning request for the owner to start',
+    description:
+      "Keep a planning request on the console for one team: what the lead should plan (`text`), files for it to read first, a cap on the number of proposals and a suggested start time. Use it when the owner and you have settled what the team should plan next. It is stored on the console only: nothing is sent to the team and NO planning cycle starts. The owner opens it on the team's Planning tab (\"Prepared for you\"), reads it, changes what they like and starts it there; tell them that, with the `open` path from the answer. Show the owner the text before you store it. To change a stored draft, delete it and create a new one.",
+    input: {
+      team,
+      text: z.string().max(8000).optional().describe('What to plan, written for the lead (up to 8000 characters). May be empty when files carry it'),
+      files: z.array(z.string()).max(8).optional().describe('Local files for the lead to read first, such as a review or handoff (absolute paths, up to 8, 20 MB each)'),
+      max_proposals: z.number().int().min(1).max(8).optional().describe('At most this many proposals (default: the lead writes 3 to 8)'),
+      suggested_start: z.string().optional().describe('A suggested start, ISO 8601 with a zone, in the next 30 days. The owner sets the real time')
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (cfg, a) => {
+      if (!String(a.text || '').trim() && !(a.files || []).length) throw new Error('A planning request needs a text or a file');
+      if (a.suggested_start && !Number.isFinite(Date.parse(a.suggested_start))) throw new Error('suggested_start is not a time');
+      const attachments = [];
+      for (const f of a.files || []) attachments.push((await upload(cfg, a.team, f)).token);
+      return call(cfg, 'POST', `teams/${a.team}/planning-drafts`, { body: { focus: a.text || '', maxProposals: a.max_proposals ?? null, at: a.suggested_start || null, attachments } });
+    }
+  },
+  {
+    name: 'planning_draft_delete',
+    title: 'Delete a prepared planning request',
+    description: 'Remove a prepared planning request (its `id` is under `drafts` in `planning`) from the console, for example to replace it with a corrected one. Nothing was sent to the team, so nothing changes there.',
+    input: { team, id: z.string().regex(/^[0-9]{8}T[0-9]{6}Z-pd-[a-f0-9]{6}$/).describe("The draft's id") },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    run: (cfg, a) => call(cfg, 'DELETE', `teams/${a.team}/planning-drafts/${a.id}`)
   }
 ];
 

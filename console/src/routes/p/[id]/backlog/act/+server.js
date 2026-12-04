@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { getProject } from '$lib/server/config.js';
 import { startPlan, cancelAt, moveAt, decide, runNow, runAt, chatSay, chatEnd, chatSeen, syncBacklog, setModel } from '$lib/server/backlog.js';
 import { oneshot } from '$lib/server/controls.js';
+import { openPlanDraft, deletePlanDraft, DRAFT_RE } from '$lib/server/plandrafts.js';
 
 /** Every owner action on the Backlog tab: one JSON body {action, ...}. */
 export async function POST({ params, request, locals }) {
@@ -12,8 +13,22 @@ export async function POST({ params, request, locals }) {
   const s = (v) => String(v ?? '');
   try {
     switch (b.action) {
-      case 'plan':
-        return json(await startPlan(locals.user, project, { focus: s(b.focus), at: b.at == null ? null : Number(b.at), skip: b.skip || null, maxProposals: b.maxProposals == null || b.maxProposals === '' ? null : Number(b.maxProposals), attachments: Array.isArray(b.attachments) ? b.attachments.slice(0, 8) : [] }));
+      case 'plan': {
+        const out = await startPlan(locals.user, project, { focus: s(b.focus), at: b.at == null ? null : Number(b.at), skip: b.skip || null, maxProposals: b.maxProposals == null || b.maxProposals === '' ? null : Number(b.maxProposals), attachments: Array.isArray(b.attachments) ? b.attachments.slice(0, 8) : [] });
+        // The request came from a prepared one: it is on its way now, so that one is done with.
+        if (DRAFT_RE.test(s(b.draft))) {
+          try {
+            deletePlanDraft(project, locals.user, s(b.draft), 'started');
+          } catch {
+            /* already gone */
+          }
+        }
+        return json(out);
+      }
+      case 'draft-open':
+        return json(openPlanDraft(project, s(b.id)));
+      case 'draft-delete':
+        return json(deletePlanDraft(project, locals.user, s(b.id)));
       case 'move-at':
         return json(await moveAt(locals.user, project, s(b.id), Number(b.at), b.skip || null));
       case 'cancel-at':
